@@ -27,6 +27,7 @@
 *.swp
 *.swo
 *.bak
+*.bak.*
 *.backup
 backups/
 *~
@@ -55,3 +56,8 @@ tmpfiles/
 # Windows 重定向误产生的空文件
 nul
 *.yaws-backup-*
+
+# 本地设计与重构草稿（备份/临时脚本，不入库）
+/redesign-backup/
+/redesign_apply*.py
+/frontend-src-backup-*.tgz
