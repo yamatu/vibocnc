@@ -77,9 +77,10 @@ const INPUT_HISTORY_LIMIT = 100;
 const actionLabels: Record<string, { zh: string; en: string }> = {
   create_category: { zh: '创建新分类', en: 'Create category' },
   assign_product_category: { zh: '商品归类调整', en: 'Product category assignment' },
+  start_content_optimization: { zh: '自动优化商品描述', en: 'Automatic product description optimization' },
   start_category_optimization: { zh: '批量分类优化任务', en: 'Bulk category optimization task' },
   create_product: { zh: '新建产品草稿', en: 'New product draft' },
-  update_product: { zh: '商品分类 / SEO 优化', en: 'Product category / SEO update' },
+  update_product: { zh: '商品描述 / 分类 / SEO 优化', en: 'Product content / category / SEO update' },
   update_product_price: { zh: '商品售价修改', en: 'Product sale price update' },
   upsert_product_translation: { zh: '商品多语言 SEO', en: 'Product multilingual SEO' },
   upsert_category_translation: { zh: '分类多语言 SEO', en: 'Category multilingual SEO' },
@@ -97,6 +98,7 @@ const toolLabels: Record<string, { zh: string; en: string }> = {
   list_uncategorized_products: { zh: '查询未分类商品', en: 'Listed uncategorized products' },
   assign_product_category: { zh: '分类调整建议', en: 'Category assignment proposal' },
   create_category: { zh: '创建分类建议', en: 'Category creation proposal' },
+  start_content_optimization: { zh: '自动优化商品描述', en: 'Automatic product description optimization' },
   start_category_optimization: { zh: '分类任务建议', en: 'Category task proposal' },
 };
 

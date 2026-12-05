@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import { permanentRedirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { ProductService } from '@/services/product.service';
 import { CategoryService } from '@/services/category.service';
@@ -11,7 +11,7 @@ import { toProductPathId } from '@/lib/utils';
 import ProductsPageClient from './ProductsPageClient';
 import ScrollRestorer from '@/components/common/ScrollRestorer';
 import { buildPublicRobots, getLocalizedMetadataPaths, getLocalizedMetadataPathsWithQuery, isIndexablePublicLocale, resolveRouteLocale, type LocaleRouteParams } from '@/lib/i18n/server';
-import { normalizeProductPageSize } from '@/lib/product-listing';
+import { DEFAULT_PRODUCT_PAGE_SIZE, normalizeProductPageSize, normalizeProductPage, normalizeProductPrice, PRODUCT_SORT_OPTIONS, resolveProductSort, buildProductListingPath } from '@/lib/product-listing';
 import { translatePublicMessage } from '@/lib/i18n/messages';
 import { localizeCategoryContent, localizeProductContent } from '@/lib/i18n/content';
 import { localizePublicPath, type PublicLocale } from '@/lib/i18n/config';
@@ -121,6 +121,11 @@ async function resolveBrandCategory(rawBrand?: string): Promise<CategoryNode | n
   }
 }
 
+function hasListingFilters(params: PageSearchParams): boolean {
+  return ['sort_by', 'sort_dir', 'min_price', 'max_price'].some((key) => getFirstParamValue(params[key]) !== undefined)
+    || Boolean(params.brand && (params.category || params.category_id));
+}
+
 // Generate dynamic metadata for products page
 export async function generateMetadata({ params: routeParams, searchParams }: {
   params: LocaleRouteParams;
@@ -132,10 +137,10 @@ export async function generateMetadata({ params: routeParams, searchParams }: {
   const brand = getFirstParamValue(params.brand);
   const hasSearch = !!searchQuery;
   const pageSize = normalizeProductPageSize(params.page_size);
-  const page = Math.max(1, Number.parseInt(getFirstParamValue(params.page) || '1', 10) || 1);
+  const page = normalizeProductPage(params.page);
   const paginationQuery = new URLSearchParams();
   if (page > 1) paginationQuery.set('page', String(page));
-  if (pageSize !== 48) paginationQuery.set('page_size', String(pageSize));
+  if (pageSize !== DEFAULT_PRODUCT_PAGE_SIZE) paginationQuery.set('page_size', String(pageSize));
 
   let title = 'Industrial Automation Parts & Components';
   let description = 'Industrial automation and CNC parts supplier since 2007. Browse current, legacy and obsolete components across 20+ brands with worldwide shipping.';
@@ -148,7 +153,7 @@ export async function generateMetadata({ params: routeParams, searchParams }: {
     description = translatePublicMessage(requestLocale, 'products.description');
   }
 
-  if (categoryParam && !hasSearch) {
+  if (categoryParam && !hasSearch && !hasListingFilters(params)) {
     const category = await resolveCategory(categoryParam);
     const categoryPath = getCategoryPath(category);
 
@@ -182,7 +187,7 @@ export async function generateMetadata({ params: routeParams, searchParams }: {
     }
   }
 
-  if (brand && !hasSearch) {
+  if (brand && !hasSearch && !hasListingFilters(params)) {
     const brandCategory = await resolveBrandCategory(brand);
     const brandPath = getCategoryPath(brandCategory);
     if (brandCategory && brandPath) {
@@ -212,7 +217,7 @@ export async function generateMetadata({ params: routeParams, searchParams }: {
   // indexable and compete with the product detail pages they link to. They
   // stay crawlable so crawlers still reach the products linked from them.
   const isDeepPage = page > 1;
-  const isNoindex = !isIndexableLocale || hasSearch || !!brand || pageSize !== 48 || isDeepPage;
+  const isNoindex = !isIndexableLocale || hasSearch || !!brand || !!categoryParam || params.min_price !== undefined || params.max_price !== undefined || params.sort_by !== undefined || pageSize !== DEFAULT_PRODUCT_PAGE_SIZE || isDeepPage;
 
   return {
     title,
@@ -241,10 +246,12 @@ export async function generateMetadata({ params: routeParams, searchParams }: {
 
 // Server-side data fetching for SEO
 async function getServerSideData(searchParams: PageSearchParams, locale: PublicLocale): Promise<ProductsPageServerData> {
-  const categoryId = getFirstParamValue(searchParams.category_id) || getFirstParamValue(searchParams.category);
+  const rawCategory = getFirstParamValue(searchParams.category_id) || getFirstParamValue(searchParams.category);
+  const resolvedCategory = rawCategory && !/^\d+$/.test(rawCategory) ? await resolveCategory(rawCategory) : null;
+  const categoryId = resolvedCategory ? String(resolvedCategory.id) : rawCategory;
   const search = getFirstParamValue(searchParams.search);
   const brand = getFirstParamValue(searchParams.brand);
-  const page = Math.max(1, Number.parseInt(getFirstParamValue(searchParams.page) || '1', 10) || 1);
+  const page = normalizeProductPage(searchParams.page);
   const pageSize = normalizeProductPageSize(searchParams.page_size);
 
   try {
@@ -253,6 +260,9 @@ async function getServerSideData(searchParams: PageSearchParams, locale: PublicL
       ProductService.getProducts({
         search,
         brand,
+        ...PRODUCT_SORT_OPTIONS[resolveProductSort(searchParams)],
+        min_price: normalizeProductPrice(searchParams.min_price),
+        max_price: normalizeProductPrice(searchParams.max_price),
         category_id: categoryId,
         include_descendants: categoryId ? 'true' : undefined,
         is_active: 'true',
@@ -287,19 +297,7 @@ async function getServerSideData(searchParams: PageSearchParams, locale: PublicL
     };
   } catch (error) {
     console.error('Failed to fetch server-side data:', error);
-    // Return mock data as fallback
-    return {
-      products: [],
-      totalPages: 1,
-      total: 0,
-      categories: [],
-      totalCategoryRoots: 0,
-      currentPage: 1,
-      pageSize,
-      selectedCategory: '',
-      searchQuery: '',
-      selectedBrand: '',
-    };
+    throw error;
   }
 }
 
@@ -319,11 +317,17 @@ export default async function ProductsPage({
 }) {
   const params = await searchParams;
   const locale = await resolveRouteLocale(routeParams);
+
   const categoryParam = getFirstParamValue(params.category_id) || getFirstParamValue(params.category);
   const brandParam = getFirstParamValue(params.brand);
   const hasSearch = !!getFirstParamValue(params.search);
+  const requestedPage = normalizeProductPage(params.page);
+  const rawPage = getFirstParamValue(params.page);
+  if (rawPage && String(requestedPage) !== rawPage) {
+    redirect(localizePublicPath(buildProductListingPath(params, { page: requestedPage }), locale));
+  }
 
-  if (categoryParam && !hasSearch) {
+  if (categoryParam && !hasSearch && !hasListingFilters(params)) {
     const category = await resolveCategory(categoryParam);
     const redirectPath = buildCategoryRedirectPath(category, params);
 
@@ -333,7 +337,7 @@ export default async function ProductsPage({
   }
 
 
-  if (brandParam && !hasSearch) {
+  if (brandParam && !hasSearch && !hasListingFilters(params)) {
     const brandCategory = await resolveBrandCategory(brandParam);
     const redirectPath = buildCategoryRedirectPath(brandCategory, params);
     if (redirectPath) {
@@ -342,6 +346,9 @@ export default async function ProductsPage({
   }
 
   const serverData = await getServerSideData(params, locale);
+  if (requestedPage > serverData.totalPages) {
+    redirect(localizePublicPath(buildProductListingPath(params, { page: serverData.totalPages }), locale));
+  }
 
   // Generate structured data for product listing page
   const generateListingStructuredData = (data: ProductsPageServerData) => {
@@ -399,7 +406,7 @@ export default async function ProductsPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(structuredData),
+          __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
         }}
       />
       <Suspense fallback={

@@ -207,7 +207,7 @@ export default function CategoryFilterTree({
         >
           {allLabel}
         </button>
-        <div ref={scrollRef} className="max-h-[40vh] space-y-1 overflow-y-auto lg:max-h-[65vh] lg:overscroll-contain">
+        <div ref={scrollRef} className="max-h-[40vh] space-y-1 overflow-y-auto lg:max-h-[max(14rem,calc(100vh-30rem))] lg:overscroll-contain">
           {prioritizeCategoryTrail(displayTree, trail).map((n) => renderNode(n, 0))}
         </div>
         {hasMoreRoots && (

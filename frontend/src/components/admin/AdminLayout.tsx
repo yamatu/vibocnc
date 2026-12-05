@@ -294,10 +294,10 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
           <div className="flex h-16 shrink-0 items-center justify-between border-b border-gray-200 px-6">
             <div className="flex items-center space-x-3">
               <Image
-                src="/images/vibocnc-logo.png"
+                src="/images/vibocnc-logo-transparent.png"
                 alt="Vibocnc"
-                width={96}
-                height={26}
+                width={112}
+                height={25}
                 className="h-7 w-auto object-contain"
               />
               <span className="text-gray-900 font-semibold">{t('admin.panel', '管理后台')}</span>

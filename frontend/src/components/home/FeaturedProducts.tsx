@@ -84,14 +84,14 @@ export function FeaturedProducts({
   };
 
   return (
-    <section className="home-deferred-section py-20 bg-white">
+    <section className="home-deferred-section py-20 lg:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-950 mb-4">
+        <div className="site-section-head text-center mb-14">
+          <h2 className="site-section-title mb-4">
             {headerTitle}
           </h2>
-          <p className="text-xl text-slate-600 max-w-3xl mx-auto mb-8">
+          <p className="site-section-lead max-w-3xl mx-auto mb-8">
             {headerDescription}
           </p>
         </div>
@@ -117,7 +117,7 @@ export function FeaturedProducts({
             : products.map((product) => (
             <article
               key={product.id}
-              className="group relative overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
+              className="site-card group relative overflow-hidden"
               onMouseEnter={() => setHoveredProduct(product.id)}
               onMouseLeave={() => setHoveredProduct(null)}
             >

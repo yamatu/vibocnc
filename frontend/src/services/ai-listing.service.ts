@@ -117,6 +117,7 @@ export interface ListingImportApplyResult {
 }
 
 export interface AIListingJobOptions {
+  mode?: 'full' | 'content' | 'seo' | 'audit' | 'auto_content';
   product_ids?: number[];
   limit?: number;
   category_id?: number;

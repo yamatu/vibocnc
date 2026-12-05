@@ -19,7 +19,9 @@ export interface ProductFilters {
   ai_seo_status?: 'optimized' | 'not_optimized' | 'running' | 'failed';
   seo_noindex?: 'true' | 'false';
   price_status?: 'priced' | 'inquiry';
-  sort_by?: 'created_at' | 'updated_at' | 'price' | 'name';
+  sort_by?: 'created_at' | 'updated_at' | 'price' | 'name' | 'stock_quantity' | 'is_featured';
+  min_price?: number | string;
+  max_price?: number | string;
   sort_dir?: 'asc' | 'desc';
 }
 
@@ -377,14 +379,7 @@ export class ProductService {
           console.warn('🔧 Backend server appears to be down or timed out, returning development-only mock data');
           return this.getMockProductsData(filters);
         }
-        // Never expose invented catalog values in a production HTML response.
-        return {
-          data: [],
-          page: Number(filters.page || 1),
-          page_size: Number(filters.page_size || 12),
-          total: 0,
-          total_pages: 0,
-        };
+        throw error;
       }
 
       throw error;

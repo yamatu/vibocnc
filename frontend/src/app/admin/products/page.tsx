@@ -141,6 +141,7 @@ function AdminProductsContent() {
   const [customSelectCount, setCustomSelectCount] = useState('');
   const [selectingCustomCount, setSelectingCustomCount] = useState(false);
   const [showAIListingModal, setShowAIListingModal] = useState(false);
+  const [automaticDescriptions, setAutomaticDescriptions] = useState(false);
   const [showListingImport, setShowListingImport] = useState(false);
   const [activeAISEOJob, setActiveAISEOJob] = useState<AIAgentSEOJob | null>(null);
   const [isPausingAISEOJob, setIsPausingAISEOJob] = useState(false);
@@ -1131,11 +1132,15 @@ function AdminProductsContent() {
         stopAISEOPolling();
         queryClient.invalidateQueries({ queryKey: queryKeys.products.lists() });
         if (job.status === 'completed') {
-          toast.success(locale === 'zh' ? `AI 任务完成：成功 ${job.succeeded} 个商品（含质检合格跳过的）` : `AI SEO job completed: ${job.succeeded} products optimized`);
+          toast.success(locale === 'zh' ? `AI 任务完成：通过或已优化 ${job.succeeded} 个，待补充资料 ${job.unresolved || 0} 个，可在优化记录查看原因` : `AI job completed: ${job.succeeded} passed or optimized, ${job.unresolved || 0} need additional facts`);
         } else if (job.status === 'completed_with_errors') {
           toast.error(locale === 'zh' ? `AI 任务已完成，但有 ${job.failed} 个商品失败，可在 AI 优化记录查看原因` : `AI SEO job completed with ${job.failed} failed products`);
         } else if (job.status === 'paused') {
-          toast.success(locale === 'zh' ? 'AI 任务已暂停；未处理商品会保留在队列中，可在 AI 优化记录继续。' : 'AI SEO job paused. Unprocessed products remain queued and can be resumed in AI SEO Records.');
+          if (job.error) {
+            toast.error(job.error, { duration: 10000 });
+          } else {
+            toast.success(locale === 'zh' ? 'AI 任务已暂停；未处理商品会保留在队列中，可在 AI 优化记录继续。' : 'AI SEO job paused. Unprocessed products remain queued and can be resumed in AI SEO Records.');
+          }
         } else if (job.status === 'cancelled') {
           toast.success(locale === 'zh' ? 'AI 任务已结束；未处理商品已释放，可在以后重新优化。' : 'AI SEO job ended. Unprocessed products were released for future optimization.');
         } else {
@@ -1706,10 +1711,21 @@ function AdminProductsContent() {
 
               <button
                 type="button"
-                onClick={() => setShowAIListingModal(true)}
+                onClick={() => { setAutomaticDescriptions(true); setShowAIListingModal(true); }}
+                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg shadow-sm disabled:opacity-50"
+                disabled={totalProducts === 0}
+                title={locale === 'zh' ? '默认处理当前筛选的全部商品，逐个重写描述并直接保存，无需人工审核' : 'Rewrite all filtered product descriptions and save automatically'}
+              >
+                <SparklesIcon className="h-4 w-4 mr-2" />
+                {locale === 'zh' ? '自动重写全部描述' : 'Auto-rewrite all descriptions'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setAutomaticDescriptions(false); setShowAIListingModal(true); }}
                 className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={totalProducts === 0}
-                title={locale === 'zh' ? '质检后只优化资料不完整或 SEO 不合格的产品：联网检索、按固定格式重写、自动归类' : 'Check listings and rewrite only incomplete or weak ones in the fixed format'}
+                title={locale === 'zh' ? '独立检测描述与技术参数，支持描述、SEO、参数研究及分类优化' : 'Check listings and rewrite only incomplete or weak ones in the fixed format'}
               >
                 <SparklesIcon className="h-4 w-4 mr-2" />
                 {selectAllResults
@@ -1882,6 +1898,7 @@ function AdminProductsContent() {
                   <span>{locale === 'zh' ? '已处理' : 'Processed'}: {activeAISEOJob.processed}/{activeAISEOJob.total}</span>
                   <span>{locale === 'zh' ? '成功' : 'Succeeded'}: {activeAISEOJob.succeeded}</span>
                   <span>{locale === 'zh' ? '失败' : 'Failed'}: {activeAISEOJob.failed}</span>
+                  <span>{locale === 'zh' ? '待补充资料' : 'Needs facts'}: {activeAISEOJob.unresolved || 0}</span>
                 </div>
                 {activeAISEOJob.error && <p className="mt-2 text-sm text-rose-700">{activeAISEOJob.error}</p>}
               </div>
@@ -2380,6 +2397,7 @@ function AdminProductsContent() {
       </div>
       <AIListingJobModal
         open={showAIListingModal}
+        automatic={automaticDescriptions}
         locale={locale}
         isAdmin={isAdmin}
         selectedIds={selectedIds}

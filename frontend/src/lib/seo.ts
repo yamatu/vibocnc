@@ -3,7 +3,9 @@ import { getSiteUrl } from '@/lib/url';
 
 export const SITE_NAME = 'Vibocnc';
 
-const SITE_NAME_SUFFIX = /(?:\s*\|\s*VIBO\s*CNC)+\s*$/i;
+// Also strips admin-entered suffixes such as "| Vibocnc News" / "| Vibocnc Guide";
+// the title template appends "| Vibocnc" again, which produced duplicated brands.
+const SITE_NAME_SUFFIX = /(?:\s*\|\s*VIBO\s*CNC(?:\s+(?:News|Blog|Guide|Guides))?)+\s*$/i;
 
 export function withoutSiteNameSuffix(title: string): string {
   return title.replace(SITE_NAME_SUFFIX, '').trim();

@@ -1,24 +1,34 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const ts = require('../frontend/node_modules/typescript');
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const sourcePath = path.join(repoRoot, 'frontend/src/lib/product-seo.ts');
-const source = await fs.readFile(sourcePath, 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-  fileName: sourcePath,
-}).outputText;
-const outputPath = path.join(os.tmpdir(), `vibocnc-product-seo-${process.pid}.mjs`);
-await fs.writeFile(outputPath, compiled);
+function loadSource(relativePath, mocks = {}) {
+  const filename = path.join(repoRoot, 'frontend/src', relativePath);
+  return fs.readFile(filename, 'utf8').then((source) => {
+    const compiled = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      fileName: filename,
+    }).outputText;
+    const module = { exports: {} };
+    vm.runInNewContext(compiled, {
+      module, exports: module.exports,
+      require: (name) => Object.hasOwn(mocks, name) ? mocks[name] : require(name),
+      process, console,
+      fetch: (...args) => globalThis.fetch(...args),
+    }, { filename });
+    return module.exports;
+  });
+}
 
-try {
-  const seo = await import(`${pathToFileURL(outputPath).href}?v=${Date.now()}`);
+const policy = await loadSource('lib/commerce-policy.ts');
+const seo = await loadSource('lib/product-seo.ts', { '@/lib/commerce-policy': policy });
+{
   const product = {
     name: 'A06B-6092-H275#H508',
     sku: 'A06B-6092-H275#H508',
@@ -89,6 +99,31 @@ try {
   } else {
     for (const [, message] of checks) console.log(`PASS ${message}`);
   }
-} finally {
-  await fs.unlink(outputPath).catch(() => {});
 }
+
+const originalFetch = globalThis.fetch;
+try {
+  const server = await loadSource('services/product.server.ts', { react: { cache: (fn) => fn } });
+  for (const status of [429, 500, 503]) {
+    globalThis.fetch = async () => new Response('{}', { status });
+    await assert.rejects(() => server.getProductBySkuCached('TEST-SKU'), new RegExp(`HTTP ${status}`));
+    await assert.rejects(() => server.searchFirstProduct('TEST-SKU'), new RegExp(`HTTP ${status}`));
+  }
+  globalThis.fetch = async () => new Response('{}', { status: 404 });
+  assert.equal(await server.getProductBySkuCached('MISSING-SKU'), null);
+  globalThis.fetch = async () => Response.json({ success: true, data: { sku: 'TEST-SKU' } });
+  assert.equal((await server.getProductBySkuCached('TEST-SKU')).sku, 'TEST-SKU');
+  console.log('PASS product loading distinguishes missing products from rate limits and outages');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+
+const markdown = '## Overview\n\nThe **Siemens** `6ES7-TEST` module supports [industrial control](https://example.com).\n- Verified specification';
+const plain = seo.stripProductMarkup(markdown);
+assert.equal(plain, 'The Siemens 6ES7-TEST module supports industrial control. Verified specification');
+const restricted = seo.buildProductSeoDescription({ brand: 'Siemens', sku: 'TEST', name: 'TEST', stock_quantity: 1 }, 160, {
+  ...policy.FALLBACK_COMMERCE_POLICY, shipping_destination_countries: 'US,CA',
+});
+assert.ok(restricted.includes('shipping to US, CA'));
+assert.ok(!restricted.includes('worldwide'));
+console.log('PASS schema descriptions remove Markdown and fallback shipping follows commerce policy');

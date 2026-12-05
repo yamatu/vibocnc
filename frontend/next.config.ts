@@ -30,6 +30,9 @@ const nextConfig: NextConfig = {
 
   experimental: {
     optimizePackageImports: ['@heroicons/react', 'lucide-react', 'react-icons'],
+    // Inline the (single, ~24 KiB brotli) Tailwind stylesheet into the HTML so
+    // first paint no longer waits for two render-blocking CSS requests.
+    inlineCss: true,
   },
 
   // Silence workspace root inference warning when monorepo-like structure exists
@@ -128,7 +131,7 @@ const nextConfig: NextConfig = {
     imageSizes: [64, 128, 256, 384],
     // Cache generated responsive variants so the Hero LCP is not reprocessed
     // on every deployment request or repeat crawl.
-    minimumCacheTTL: 86400,
+    minimumCacheTTL: 2592000,
     // Only hosts that are genuinely used are allowed. `remotePatterns` is an
     // allowlist for the image optimizer, so every extra entry is an SSRF-ish
     // surface plus wasted optimizer cache space.

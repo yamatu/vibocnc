@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Geist, Geist_Mono } from "next/font/google";
 import "../globals.css";
+import "../design-system.css";
 import { ReactQueryProvider } from "@/lib/react-query";
-import { Toaster } from "react-hot-toast";
+import DeferredToaster from "@/components/ui/DeferredToaster";
 import { getSiteUrl } from "@/lib/url";
 import { SITE_NAME } from "@/lib/seo";
 import { generateOrganizationSchema } from "@/lib/structured-data";
@@ -139,7 +140,6 @@ export default async function RootLayout({
   return (
     <html lang={localeConfig.hreflang} dir={localeConfig.dir} className={`scroll-smooth ${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
-        <TrackingCode config={trackingConfig} />
         <link rel="icon" href="/favicon.ico?v=20260629" sizes="any" />
         <link rel="icon" href="/favicon-16x16.png?v=20260629" sizes="16x16" type="image/png" />
         <link rel="icon" href="/favicon-32x32.png?v=20260629" sizes="32x32" type="image/png" />
@@ -158,32 +158,10 @@ export default async function RootLayout({
           <PublicI18nProvider initialLocale={locale} messageOverrides={getPublicMessageOverrides(locale)}>
             {children}
             <QuickQuoteModal />
-            <Toaster
-              position="top-right"
-              toastOptions={{
-                duration: 4000,
-                style: {
-                  background: '#363636',
-                  color: '#fff',
-                },
-                success: {
-                  duration: 3000,
-                  iconTheme: {
-                    primary: '#10B981',
-                    secondary: '#fff',
-                  },
-                },
-                error: {
-                  duration: 5000,
-                  iconTheme: {
-                    primary: '#EF4444',
-                    secondary: '#fff',
-                  },
-                },
-              }}
-            />
+            <DeferredToaster />
           </PublicI18nProvider>
         </ReactQueryProvider>
+        <TrackingCode config={trackingConfig} />
       </body>
     </html>
   );

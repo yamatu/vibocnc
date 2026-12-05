@@ -29,8 +29,9 @@ async function fetchBackend(url: string, tags: string[]): Promise<Response | nul
     next: { revalidate: 3600, tags },
     headers: { 'Content-Type': 'application/json' },
   });
-  if (res.status >= 500) throw new Error(`Backend ${res.status} for ${url}`);
-  return res.ok ? res : null;
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Product backend request failed: HTTP ${res.status}`);
+  return res;
 }
 
 export const searchFirstProduct = cache(async (term: string): Promise<Product | null> => {
@@ -52,7 +53,8 @@ export const getProductBySkuCached = cache(async (sku: string): Promise<Product 
   const res = await fetchBackend(url, [buildProductSkuTag(trimmed), 'all-products']);
   if (res) {
     const json = (await res.json()) as APIResponse<Product>;
-    if (json?.success && json?.data) return json.data;
+    if (!json.success || !json.data) throw new Error('Product backend response is malformed');
+    return json.data;
   }
   return searchFirstProduct(trimmed);
 });

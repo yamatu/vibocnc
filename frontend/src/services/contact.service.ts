@@ -67,29 +67,22 @@ export interface ContactListResponse {
   };
 }
 
+const pendingSubmissions = new Map<string, string>();
+
 class ContactService {
   // Public API - Submit contact form
   async submitContact(data: ContactCreateRequest): Promise<{ message: string; id: number }> {
-    try {
-      const response = await api.post('/public/contact', data);
-      return response.data;
-    } catch {
-      // 如果 axios 失败，使用 fetch 作为备选（浏览器端使用相对路径，通过 Nginx 代理）
-      const fetchResponse = await fetch(`/api/v1/public/contact`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(data),
-      });
-
-      if (!fetchResponse.ok) {
-        const errorData = await fetchResponse.json();
-        throw new Error(errorData.error || 'Failed to submit contact form');
-      }
-
-      return await fetchResponse.json();
+    const payload = JSON.stringify(data);
+    let key = pendingSubmissions.get(payload);
+    if (!key) {
+      key = crypto.randomUUID();
+      pendingSubmissions.set(payload, key);
     }
+    const response = await api.post('/public/contact', data, {
+      headers: { 'Idempotency-Key': key },
+    });
+    pendingSubmissions.delete(payload);
+    return response.data;
   }
 
   // Admin API - Get contact messages

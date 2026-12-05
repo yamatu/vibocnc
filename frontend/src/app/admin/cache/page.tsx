@@ -32,6 +32,12 @@ export default function AdminCachePage() {
   const [autoClearRedisOnMutation, setAutoClearRedisOnMutation] = useState(true);
   const [intervalMin, setIntervalMin] = useState<number>(0);
   const [purgeEverythingDefault, setPurgeEverythingDefault] = useState(false);
+  const [crawlerDefenseEnabled, setCrawlerDefenseEnabled] = useState(false);
+  const [crawlerRateLimit, setCrawlerRateLimit] = useState(30);
+  const [crawlerChallengeEnabled, setCrawlerChallengeEnabled] = useState(true);
+  const [crawlerChallengeDuration, setCrawlerChallengeDuration] = useState(60);
+  const [crawlerChallengeMode, setCrawlerChallengeMode] = useState('managed_challenge');
+  const [allowKnownCrawlers, setAllowKnownCrawlers] = useState(true);
 
   const [purgeEverythingNow, setPurgeEverythingNow] = useState(false);
   const [clearRedis, setClearRedis] = useState(true);
@@ -57,6 +63,12 @@ export default function AdminCachePage() {
       setAutoClearRedisOnMutation(!!s.auto_clear_redis_on_mutation);
       setIntervalMin(Number(s.auto_purge_interval_minutes || 0));
       setPurgeEverythingDefault(!!s.purge_everything);
+      setCrawlerDefenseEnabled(!!s.crawler_defense_enabled);
+      setCrawlerRateLimit(Number(s.crawler_rate_limit_per_minute || 30));
+      setCrawlerChallengeEnabled(s.crawler_challenge_enabled !== false);
+      setCrawlerChallengeDuration(Number(s.crawler_challenge_duration_minutes || 60));
+      setCrawlerChallengeMode(s.crawler_challenge_mode || 'managed_challenge');
+      setAllowKnownCrawlers(s.allow_known_crawlers !== false);
 
       setHotlinkEnabled(!!h.enabled);
       setHotlinkAllowedHosts(h.allowed_hosts || '');
@@ -84,6 +96,12 @@ export default function AdminCachePage() {
         auto_clear_redis_on_mutation: autoClearRedisOnMutation,
         auto_purge_interval_minutes: intervalMin,
         purge_everything: purgeEverythingDefault,
+        crawler_defense_enabled: crawlerDefenseEnabled,
+        crawler_rate_limit_per_minute: crawlerRateLimit,
+        crawler_challenge_enabled: crawlerChallengeEnabled,
+        crawler_challenge_duration_minutes: crawlerChallengeDuration,
+        crawler_challenge_mode: crawlerChallengeMode,
+        allow_known_crawlers: allowKnownCrawlers,
         ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
       }),
     onSuccess: (s) => {
@@ -259,6 +277,43 @@ export default function AdminCachePage() {
               />
               {t('cache.purgeEverythingDefault', 'Default: purge everything')}
             </label>
+          </div>
+
+          <div className="border-t border-gray-200 pt-5 space-y-4">
+            <div>
+              <h3 className="text-base font-semibold text-gray-900">Crawler defense</h3>
+              <p className="mt-1 text-xs text-gray-500">自动限制自报爬虫和自动化客户端。超过每分钟阈值后返回 429，并可用已保存的 Cloudflare Key 给该 IP 下发临时托管质询。已知 SEO、搜索和 GEO 爬虫可以放行。</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={crawlerDefenseEnabled} onChange={(e) => setCrawlerDefenseEnabled(e.target.checked)} />
+                Enable crawler defense
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={crawlerChallengeEnabled} onChange={(e) => setCrawlerChallengeEnabled(e.target.checked)} />
+                Cloudflare challenge on excess
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={allowKnownCrawlers} onChange={(e) => setAllowKnownCrawlers(e.target.checked)} />
+                Allow known SEO / GEO crawlers
+              </label>
+              <label className="block">
+                <div className="text-sm font-medium text-gray-700">Crawler requests per minute</div>
+                <input value={String(crawlerRateLimit)} onChange={(e) => setCrawlerRateLimit(Number(e.target.value || 0))} type="number" min={1} max={100000} className="mt-1 w-full border border-gray-300 rounded-md px-3 py-2 text-sm" />
+              </label>
+              <label className="block">
+                <div className="text-sm font-medium text-gray-700">Challenge duration (minutes)</div>
+                <input value={String(crawlerChallengeDuration)} onChange={(e) => setCrawlerChallengeDuration(Number(e.target.value || 0))} type="number" min={5} max={10080} className="mt-1 w-full border border-gray-300 rounded-md px-3 py-2 text-sm" />
+              </label>
+              <label className="block">
+                <div className="text-sm font-medium text-gray-700">Challenge mode</div>
+                <select value={crawlerChallengeMode} onChange={(e) => setCrawlerChallengeMode(e.target.value)} className="mt-1 w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
+                  <option value="managed_challenge">Managed Challenge</option>
+                  <option value="js_challenge">JavaScript Challenge</option>
+                  <option value="challenge">Legacy Challenge</option>
+                </select>
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -6,7 +6,7 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'react-hot-toast';
 import Link from 'next/link';
 
-import { useCart } from '@/store/cart.store';
+import { useCart, useCartStore } from '@/store/cart.store';
 import { OrderService, OrderCreateRequest } from '@/services/order.service';
 import { ShippingRateService } from '@/services/shipping-rate.service';
 import Layout from '@/components/layout/Layout';
@@ -43,6 +43,13 @@ interface GuestCheckoutForm {
 export default function GuestCheckoutPage() {
   const router = useRouter();
   const { items, total, clearCart } = useCart();
+  const [cartReady, setCartReady] = useState(false);
+  useEffect(() => {
+    setCartReady(useCartStore.persist.hasHydrated());
+    return useCartStore.persist.onFinishHydration(() => setCartReady(true));
+  }, []);
+  const [shippingState, setShippingState] = useState<{ key: string; fee: number; error: string } | null>(null);
+  const [shippingRetry, setShippingRetry] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
   const [step, setStep] = useState<'form' | 'payment' | 'success'>('form');
@@ -50,7 +57,6 @@ export default function GuestCheckoutPage() {
 
   const [shippingCountries, setShippingCountries] = useState<Array<{ country_code: string; country_name: string; currency: string }>>([]);
   const [freeShippingCodes, setFreeShippingCodes] = useState<string[]>([]);
-  const [shippingFee, setShippingFee] = useState(0);
 
   const {
     register,
@@ -108,7 +114,10 @@ export default function GuestCheckoutPage() {
   }, [setValue]);
 
   const shippingCountry = watch('shipping_country');
-  const totalWeightKg = items.reduce((sum, it) => sum + (Number(it.product.weight || 0) * Number(it.quantity || 0)), 0);
+  const totalWeightKg = items.reduce((sum, item) => {
+    const weight = Number(item.product.weight);
+    return sum + (Number.isFinite(weight) && weight > 0 ? weight : 0.5) * item.quantity;
+  }, 0);
 
   // Fetch shipping countries
   useEffect(() => {
@@ -129,28 +138,30 @@ export default function GuestCheckoutPage() {
     return () => { alive = false; };
   }, []);
 
-  // Calculate shipping fee
+  const shippingKey = `${shippingCountry}:${totalWeightKg}`;
+  const shippingReady = Boolean(shippingCountry && shippingState?.key === shippingKey && !shippingState.error);
+  const shippingFee = shippingState?.key === shippingKey ? shippingState.fee : 0;
+  const shippingError = shippingState?.key === shippingKey ? shippingState.error : '';
+
   useEffect(() => {
     let alive = true;
-    (async () => {
-      if (!shippingCountry) { setShippingFee(0); return; }
-      if (freeShippingCodes.includes(shippingCountry)) { setShippingFee(0); return; }
-      try {
-        const q = await ShippingRateService.quote(shippingCountry, totalWeightKg || 0.5);
-        if (alive) setShippingFee(Number(q.shipping_fee || 0));
-      } catch {
-        if (alive) setShippingFee(0);
-      }
-    })();
+    if (!shippingCountry || totalWeightKg <= 0) return;
+    ShippingRateService.quote(shippingCountry, totalWeightKg).then((quote) => {
+      const fee = Number(quote.shipping_fee);
+      if (!Number.isFinite(fee) || fee < 0) throw new Error('Invalid shipping quote');
+      if (alive) setShippingState({ key: shippingKey, fee, error: '' });
+    }).catch(() => {
+      if (alive) setShippingState({ key: shippingKey, fee: 0, error: 'Shipping quote unavailable. Please retry.' });
+    });
     return () => { alive = false; };
-  }, [shippingCountry, totalWeightKg, freeShippingCodes]);
+  }, [shippingCountry, totalWeightKg, shippingKey, shippingRetry]);
 
   // Redirect if cart is empty
   useEffect(() => {
-    if (items.length === 0 && step !== 'success') {
+    if (cartReady && items.length === 0 && step !== 'success') {
       router.push('/products');
     }
-  }, [items, router, step]);
+  }, [cartReady, items.length, router, step]);
 
   // Sync billing from shipping
   const watchedShipAddr = watch('shipping_address');
@@ -169,6 +180,10 @@ export default function GuestCheckoutPage() {
   }, [sameAsShipping, watchedShipAddr, watchedShipCity, watchedShipState, watchedShipZip, shippingCountry, setValue]);
 
   const onSubmit = async (data: GuestCheckoutForm) => {
+    if (!shippingReady) {
+      toast.error('Please obtain a valid shipping quote before placing the order.');
+      return;
+    }
     setIsProcessing(true);
     try {
       const billingParts = [
@@ -234,6 +249,7 @@ export default function GuestCheckoutPage() {
   const isFreeShipping = freeShippingCodes.includes(shippingCountry);
   const grandTotal = total + (isFreeShipping ? 0 : shippingFee);
 
+  if (!cartReady) return <Layout><p role="status" className="p-8">Loading cart…</p></Layout>;
   if (items.length === 0 && step !== 'success') return null;
 
   return (
@@ -268,6 +284,15 @@ export default function GuestCheckoutPage() {
             </div>
           </div>
 
+          {step === 'form' && shippingCountry && !shippingReady && (
+            <div role="status" className="mb-4 rounded border p-4">
+              <p>{shippingError || 'Calculating shipping…'}</p>
+              {shippingError && <button type="button" className="underline" onClick={() => {
+                setShippingState(null);
+                setShippingRetry((value) => value + 1);
+              }}>Retry shipping quote</button>}
+            </div>
+          )}
           {step === 'form' && (
             <form onSubmit={handleSubmit(onSubmit)}>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -456,7 +481,7 @@ export default function GuestCheckoutPage() {
                           isFreeShipping ? (
                             <span className="text-green-600 font-medium">Free</span>
                           ) : (
-                            <span>{formatCurrency(shippingFee)}</span>
+                            <span>{shippingReady ? formatCurrency(shippingFee) : 'Pending quote'}</span>
                           )
                         ) : (
                           <span className="text-gray-400 text-xs">Select country</span>
@@ -469,7 +494,7 @@ export default function GuestCheckoutPage() {
                     </div>
                     <button
                       type="submit"
-                      disabled={isProcessing}
+                      disabled={isProcessing || !shippingReady}
                       className="site-primary-action site-buy-action w-full mt-6 px-4 py-3 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isProcessing ? 'Processing...' : 'Place Order & Pay'}

@@ -85,7 +85,7 @@ export default function BrandCarousel({ content, locale }: { content?: HomepageC
               {data.kicker}
             </p>
           ) : null}
-          <h2 id="brand-carousel-title" className="text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{title}</h2>
+          <h2 id="brand-carousel-title" className="site-section-title !text-[clamp(1.5rem,1.1rem+1.1vw,2rem)]">{title}</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600 sm:text-base">{subtitle}</p>
         </div>
         <Link

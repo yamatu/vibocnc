@@ -8,7 +8,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { toast } from 'react-hot-toast';
 
-import { useCart } from '@/store/cart.store';
+import { useCart, useCartStore } from '@/store/cart.store';
 import { useCustomer } from '@/store/customer.store';
 import { OrderService, OrderCreateRequest } from '@/services/order.service';
 import { ShippingRateService } from '@/services/shipping-rate.service';
@@ -41,6 +41,13 @@ export type CheckoutFormData = yup.InferType<typeof checkoutSchema>;
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, total, clearCart } = useCart();
+  const [cartReady, setCartReady] = useState(false);
+  useEffect(() => {
+    setCartReady(useCartStore.persist.hasHydrated());
+    return useCartStore.persist.onFinishHydration(() => setCartReady(true));
+  }, []);
+  const [shippingState, setShippingState] = useState<{ key: string; fee: number; error: string } | null>(null);
+  const [shippingRetry, setShippingRetry] = useState(0);
   const { isAuthenticated, customer } = useCustomer();
   const [isProcessing, setIsProcessing] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
@@ -49,7 +56,6 @@ export default function CheckoutPage() {
 
   const [shippingCountries, setShippingCountries] = useState<Array<{ country_code: string; country_name: string; currency: string }>>([]);
   const [shippingRatesLoading, setShippingRatesLoading] = useState(true);
-  const [shippingFee, setShippingFee] = useState<number>(0);
   const [freeShippingCountryCodes, setFreeShippingCountryCodes] = useState<string[]>([]);
 
   const {
@@ -121,33 +127,30 @@ export default function CheckoutPage() {
     };
   }, [setValue]);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      if (!shippingCountry) {
-        setShippingFee(0);
-        return;
-      }
-      try {
-        const q = await ShippingRateService.quote(shippingCountry, totalWeightKg);
-        if (!alive) return;
-        setShippingFee(Number(q.shipping_fee || 0));
-      } catch {
-        if (!alive) return;
-        setShippingFee(0);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [shippingCountry, totalWeightKg]);
+  const shippingKey = `${shippingCountry}:${totalWeightKg}`;
+  const shippingReady = Boolean(shippingCountry && shippingState?.key === shippingKey && !shippingState.error);
+  const shippingFee = shippingState?.key === shippingKey ? shippingState.fee : 0;
+  const shippingError = shippingState?.key === shippingKey ? shippingState.error : '';
 
   useEffect(() => {
-    if (items.length === 0 && step !== 'success') {
+    let alive = true;
+    if (!shippingCountry || totalWeightKg <= 0) return;
+    ShippingRateService.quote(shippingCountry, totalWeightKg).then((quote) => {
+      const fee = Number(quote.shipping_fee);
+      if (!Number.isFinite(fee) || fee < 0) throw new Error('Invalid shipping quote');
+      if (alive) setShippingState({ key: shippingKey, fee, error: '' });
+    }).catch(() => {
+      if (alive) setShippingState({ key: shippingKey, fee: 0, error: 'Shipping quote unavailable. Please retry.' });
+    });
+    return () => { alive = false; };
+  }, [shippingCountry, totalWeightKg, shippingKey, shippingRetry]);
+
+  useEffect(() => {
+    if (cartReady && items.length === 0 && step !== 'success') {
       router.push('/');
       toast.error('Your cart is empty');
     }
-  }, [items, router, step]);
+  }, [cartReady, items.length, router, step]);
 
   // Auto-fill billing address when "Same as shipping" is checked
   useEffect(() => {
@@ -177,6 +180,10 @@ export default function CheckoutPage() {
   };
 
   const onSubmit = async (formData: CheckoutFormData) => {
+    if (!shippingReady) {
+      toast.error('Please obtain a valid shipping quote before placing the order.');
+      return;
+    }
     setIsProcessing(true);
 
     try {
@@ -220,7 +227,9 @@ export default function CheckoutPage() {
     toast.error('Payment failed. Please try again.');
   };
 
-  if (items.length === 0 && step !== 'success') {
+  if (!cartReady) return <Layout><p role="status" className="p-8">Loading cart…</p></Layout>;
+
+  if (cartReady && items.length === 0 && step !== 'success') {
     return null; // Will redirect in useEffect
   }
 
@@ -271,6 +280,15 @@ export default function CheckoutPage() {
             </div>
           )}
 
+          {step === 'form' && shippingCountry && !shippingReady && (
+            <div role="status" className="mb-4 rounded border p-4">
+              <p>{shippingError || 'Calculating shipping…'}</p>
+              {shippingError && <button type="button" className="underline" onClick={() => {
+                setShippingState(null);
+                setShippingRetry((value) => value + 1);
+              }}>Retry shipping quote</button>}
+            </div>
+          )}
           {step === 'form' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               {/* Checkout Form */}
@@ -279,7 +297,7 @@ export default function CheckoutPage() {
                   register={register}
                   errors={errors}
                   onSubmit={handleSubmit(onSubmit)}
-                  isProcessing={isProcessing}
+                  isProcessing={isProcessing || !shippingReady}
                   sameAsShipping={sameAsShipping}
                   setSameAsShipping={setSameAsShipping}
 					shippingRates={shippingCountries}

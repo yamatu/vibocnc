@@ -1,6 +1,6 @@
 import type { ProductFilters } from '@/services/product.service';
 import type { Category, CategoryNavigationNode, Product } from '@/types';
-import { normalizeProductPageSize } from '@/lib/product-listing';
+import { normalizeProductPageSize, normalizeProductPage } from '@/lib/product-listing';
 
 export type CategoryProductFilters = Required<Pick<ProductFilters, 'page' | 'page_size' | 'category_id' | 'include_descendants' | 'sort_by' | 'sort_dir' | 'search' | 'is_active'>> & {
   min_price: string;
@@ -27,7 +27,7 @@ export function categoryFiltersFromParams(
   const get = readerFor(params);
   const sortBy = get('sort_by');
   return {
-    page: Math.max(1, Number.parseInt(get('page') || '1', 10) || 1),
+    page: normalizeProductPage(get('page') ?? undefined),
     page_size: normalizeProductPageSize(get('page_size') ?? undefined),
     category_id: String(categoryId),
     include_descendants: 'true',

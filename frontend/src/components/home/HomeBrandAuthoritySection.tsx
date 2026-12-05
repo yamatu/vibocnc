@@ -86,13 +86,13 @@ export default function HomeBrandAuthoritySection({
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid gap-12 lg:grid-cols-[1.08fr_0.92fr] lg:items-start">
             <div>
-              <p className="text-xs font-bold uppercase text-[var(--site-primary)]">Vibocnc company profile</p>
+              <p className="site-kicker">Vibocnc company profile</p>
               {primaryHeading ? (
-                <h1 className="mt-3 max-w-3xl text-3xl font-black text-slate-950 sm:text-4xl">
+                <h1 className="mt-3 max-w-3xl site-section-title">
                   What is Vibocnc?
                 </h1>
               ) : (
-                <h2 className="mt-3 max-w-3xl text-3xl font-black text-slate-950 sm:text-4xl">
+                <h2 className="mt-3 max-w-3xl site-section-title">
                   What is Vibocnc?
                 </h2>
               )}
@@ -109,14 +109,14 @@ export default function HomeBrandAuthoritySection({
               <div className="mt-7 flex flex-col gap-3 sm:flex-row">
                 <Link
                   href={localizedHref('/products')}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--site-primary)] px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--site-primary-strong)]"
+                  className="site-btn site-btn-primary site-btn-sm"
                 >
                   Browse automation parts
                   <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link
                   href={localizedHref('/contact?inquiry_type=quote')}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-900 transition-colors hover:border-[var(--site-primary)] hover:text-[var(--site-primary)]"
+                  className="site-btn site-btn-outline site-btn-sm"
                 >
                   Request a model check
                   <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
@@ -161,11 +161,11 @@ export default function HomeBrandAuthoritySection({
         </div>
       </section>
 
-      <section id="vibocnc-faq" className="border-b border-slate-200 bg-[#f3f6f8] py-16 lg:py-20">
+      <section id="vibocnc-faq" className="border-b border-slate-200 bg-[var(--site-surface-alt)] py-16 lg:py-20">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.72fr_1.28fr] lg:px-8">
           <div>
-            <p className="text-xs font-bold uppercase text-[var(--site-primary)]">Vibocnc FAQ</p>
-            <h2 className="mt-3 text-3xl font-black text-slate-950 sm:text-4xl">Questions about Vibocnc</h2>
+            <p className="site-kicker">Vibocnc FAQ</p>
+            <h2 className="mt-3 site-section-title">Questions about Vibocnc</h2>
             <p className="mt-5 max-w-md text-base leading-7 text-slate-600">
               Direct answers about our company, supported manufacturers, model verification and international supply.
             </p>

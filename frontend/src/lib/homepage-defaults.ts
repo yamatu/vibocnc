@@ -187,7 +187,7 @@ export const DEFAULT_WORKSHOP_SECTION_DATA: WorkshopSectionData = {
       title: 'Testing & Quality Control',
       description:
         'Testing equipment and inspection procedures help verify parts before they leave our facility.',
-      image: '/uploads/media/605e31d297c79d19079f3710453bde878143e088eeaa5ad1bddfd1a45af9b7dc.png',
+      image: '/images/workshop/testing-quality-control.webp',
       features: [
         'Automated testing systems',
         'Documented inspection process',
@@ -201,7 +201,7 @@ export const DEFAULT_WORKSHOP_SECTION_DATA: WorkshopSectionData = {
       title: 'Organized Storage',
       description:
         'Climate-controlled warehouse with systematic inventory management for optimal part preservation.',
-      image: '/uploads/media/605e31d297c79d19079f3710453bde878143e088eeaa5ad1bddfd1a45af9b7dc.png',
+      image: '/images/workshop/organized-storage.webp',
       features: [
         'Climate-controlled environment',
         'Systematic organization',
@@ -215,7 +215,7 @@ export const DEFAULT_WORKSHOP_SECTION_DATA: WorkshopSectionData = {
       title: 'Repair & Refurbishment',
       description:
         'Professional repair and refurbishment support for critical CNC and automation components.',
-      image: '/uploads/media/605e31d297c79d19079f3710453bde878143e088eeaa5ad1bddfd1a45af9b7dc.png',
+      image: '/images/workshop/repair-refurbishment.webp',
       features: [
         'Experienced technicians',
         'Multi-brand repair procedures',
@@ -229,7 +229,7 @@ export const DEFAULT_WORKSHOP_SECTION_DATA: WorkshopSectionData = {
       title: 'Secure Packaging',
       description:
         'Professional packaging ensures safe delivery of sensitive electronic components worldwide.',
-      image: '/uploads/media/605e31d297c79d19079f3710453bde878143e088eeaa5ad1bddfd1a45af9b7dc.png',
+      image: '/images/workshop/secure-packaging.webp',
       features: [
         'Anti-static packaging',
         'Shock-resistant materials',
@@ -328,6 +328,26 @@ export const DEFAULT_SERVICES_SECTION_DATA: ServicesSectionData = {
       features: ['Carrier options', 'Protective export packing', 'Shipment tracking', 'Destination review'],
       color: 'bg-orange-500',
       href: '/contact',
+    },
+    {
+      id: 5,
+      icon: 'shield',
+      title: 'Testing & Quality Checks',
+      description:
+        'Incoming inspection and functional checks where supported, so the condition of each part is clear before it ships.',
+      features: ['Incoming inspection', 'Functional checks where supported', 'Condition clearly stated', 'Packed after inspection'],
+      color: 'bg-blue-600',
+      href: '/about',
+    },
+    {
+      id: 6,
+      icon: 'search',
+      title: 'Obsolete Parts Sourcing',
+      description:
+        'Help locating discontinued and legacy CNC and automation parts, with alternatives reviewed when originals are unavailable.',
+      features: ['Legacy model search', 'Alternative part review', 'Multi-brand sourcing', 'Quote with availability'],
+      color: 'bg-blue-600',
+      href: '/contact?inquiry_type=quote',
     },
   ],
   processTitle: 'How the Repair Process Works',

@@ -40,6 +40,8 @@ import { useRouter } from 'next/navigation';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
 import { hasTranslationForLocale, localizeCategoryContent, localizeProductContent } from '@/lib/i18n/content';
 import { buildSemanticProductName, inferProductTypeLabel } from '@/lib/product-seo';
+import MarkdownContent from '@/components/content/MarkdownContent';
+import { descriptionParameterKeys, normalizeDescriptionParameterKey } from '@/lib/product-description-parameters';
 import { stripDuplicateGeneratedSections } from '@/lib/product-description';
 import {
   buildProductFaqs,
@@ -471,7 +473,8 @@ export default function ProductDetailClient({
   const compatibilityText = customCompatibilityInfo(product);
   const installationText = customInstallationGuide(product);
   const maintenanceText = customMaintenanceTips(product);
-  const extraSpecs = extraSpecRows(specs, product);
+  const describedParameters = descriptionParameterKeys(descriptionToShow);
+  const extraSpecs = extraSpecRows(specs, product).filter(([key]) => !describedParameters.has(normalizeDescriptionParameterKey(key)));
   const resourceLinks = [
     product.datasheet_url ? { href: product.datasheet_url, label: 'Datasheet' } : null,
     product.manual_url ? { href: product.manual_url, label: 'Manual' } : null,
@@ -661,6 +664,7 @@ export default function ProductDetailClient({
                 </div>
               </div>
 
+
               {/* Shipping Calculator */}
               {shippingCountries.length > 0 && (
                 <div className="mt-5 rounded-lg border border-slate-200 bg-white p-3.5 sm:mt-6 sm:p-4">
@@ -803,8 +807,8 @@ export default function ProductDetailClient({
             <section>
               <h2 className="mb-3 text-lg font-semibold text-slate-950 sm:mb-4 sm:text-xl">{t('product.description')}</h2>
               <div className="site-detail-panel p-4 sm:p-6">
-                <div className="product-description max-w-none whitespace-pre-line break-words text-[15px] leading-relaxed text-slate-700 sm:text-base">
-                  {descriptionToShow}
+                <div className="product-description max-w-none break-words text-[15px] leading-relaxed text-slate-700 sm:text-base">
+                  <MarkdownContent content={descriptionToShow} minHeadingLevel={2} />
                 </div>
               </div>
             </section>

@@ -13,7 +13,7 @@ const routes = [
   { path: '/news', indexable: true, hreflang: true },
   { path: '/fr', indexable: false, hreflang: false, localizedHomepage: true },
   { path: '/products?search=fanuc', indexable: false, hreflang: false },
-  { path: '/login', indexable: true, hreflang: false },
+  { path: '/login', indexable: false, hreflang: false },
   { path: '/account', indexable: false, hreflang: false },
   { path: '/checkout', indexable: false, hreflang: false },
   { path: '/track-order', indexable: true, hreflang: true },
@@ -131,6 +131,20 @@ function collectTypedNodes(value, type, result = []) {
 for (const route of routes) {
   const url = `${targetOrigin}${route.path}`;
   try {
+    if (route.untranslatedLocale) {
+      const redirectResponse = await fetch(url, {
+        redirect: 'manual',
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; Vibocnc-SEO-Audit/1.0)' },
+      });
+      const location = redirectResponse.headers.get('location');
+      const expectedLocation = new URL(route.expectedRedirectPath, targetOrigin).href;
+      const actualLocation = location ? new URL(location, targetOrigin).href : '';
+      if (redirectResponse.status !== 308 || actualLocation !== expectedLocation) {
+        console.log(`FAIL ${route.path} redirect status=${redirectResponse.status} location=${location || 'missing'}`);
+        failed = true;
+      }
+      await redirectResponse.arrayBuffer();
+    }
     const response = await fetch(url, {
       redirect: 'follow',
       headers: { 'user-agent': 'Mozilla/5.0 (compatible; Vibocnc-SEO-Audit/1.0)' },
@@ -240,8 +254,12 @@ try {
   if (/Content-Signal:\s*[^\r\n]*ai-train=no/i.test(robotsTxt)) errors.push('robots.txt still contains ai-train=no');
   if (!/^User-agent:\s*\*\s*$/im.test(robotsTxt)) errors.push('wildcard crawler policy is missing');
   if (!/^Disallow:\s*\/admin\s*$/im.test(robotsTxt)) errors.push('admin crawl restriction is missing');
+  const privatePaths = new Set([
+    '/admin', '/api/', '/account', '/cart', '/checkout', '/login',
+    '/register', '/forgot-password', '/track-order', '/orders/track',
+  ]);
   for (const match of robotsTxt.matchAll(/^Disallow:\s*(\S+)[ \t]*$/gim)) {
-    if (match[1] !== '/admin') errors.push(`unexpected crawl restriction: ${match[1]}`);
+    if (!privatePaths.has(match[1])) errors.push(`unexpected crawl restriction: ${match[1]}`);
   }
   if (!new RegExp(`Sitemap:\\s*${canonicalOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/sitemap\\.xml`, 'i').test(robotsTxt)) errors.push('primary sitemap is missing');
   if (!/\bai-train=yes\b/i.test(contentSignalHeader)) errors.push('Content-Signal response header does not allow AI training');
@@ -398,7 +416,7 @@ for (const locale of ['zh', 'es', 'de', 'fr', 'it', 'pt', 'ja', 'ko', 'ru', 'ar'
     if (!response.ok) errors.push(`HTTP ${response.status}`);
     if (new URL(response.url).pathname !== `/${locale}/products`) errors.push(`unexpected final URL (${response.url})`);
     if (actualLang !== expectedLang) errors.push(`expected html lang=${expectedLang}, got ${actualLang || 'none'}`);
-    if (!html.includes('SKU:') && !html.includes('产品') && !html.includes('Productos')) errors.push('product catalogue content is missing');
+    if (!/href=["']\/(?:[a-z]{2}\/)?products\/[^"']+["']/i.test(html)) errors.push('product catalogue links are missing from server-rendered HTML');
     console.log(`${errors.length ? 'FAIL' : 'PASS'} /${locale}/products status=${response.status} lang=${actualLang || 'none'}`);
     for (const error of errors) console.log(`  - ${error}`);
     failed ||= errors.length > 0;

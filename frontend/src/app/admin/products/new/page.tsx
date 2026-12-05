@@ -11,6 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import AdminLayout from '@/components/admin/AdminLayout';
 import ProductImageManager, { type ManagedProductImage } from '@/components/admin/ProductImageManager';
+import ProductDescriptionEditor from '@/components/admin/ProductDescriptionEditor';
 import SeoPreview from '@/components/admin/SeoPreview';
 import CategoryCombobox from '@/components/admin/CategoryCombobox';
 import ShippingQuoteCalculator from '@/components/admin/ShippingQuoteCalculator';
@@ -496,11 +497,10 @@ export default function NewProductPage() {
                     <label htmlFor="description" className="block text-sm font-medium text-gray-700 mb-1">
                       {t('products.field.description', locale === 'zh' ? '描述' : 'Description')}
                     </label>
-                    <textarea
-                      {...register('description')}
-                      rows={4}
-                      className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-                      placeholder={t('products.placeholder.description', locale === 'zh' ? '产品描述...' : 'Product description...')}
+                    <ProductDescriptionEditor
+                      value={watch('description') || ''}
+                      onChange={(value) => setValue('description', value, { shouldDirty: true })}
+                      locale={locale}
                     />
                   </div>
                 </div>

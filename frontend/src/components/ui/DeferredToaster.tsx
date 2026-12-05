@@ -4,6 +4,9 @@ import { useEffect, useState, type ComponentType } from 'react';
 import type { ToasterProps } from 'react-hot-toast';
 
 const TOASTER_DELAY_MS = 6000;
+// A toast is almost always the result of a click or key press. Loading the
+// toaster at the first interaction guarantees it is mounted in time to show it.
+const INTERACTION_EVENTS = ['pointerdown', 'keydown', 'touchstart'] as const;
 
 type IdleWindow = Window & {
   requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
@@ -43,10 +46,25 @@ export default function DeferredToaster() {
     let idleHandle: number | undefined;
     let cancelled = false;
 
+    let started = false;
+    const removeInteractionListeners = () => {
+      INTERACTION_EVENTS.forEach((eventName) => window.removeEventListener(eventName, onInteraction));
+    };
+
     const loadToaster = async () => {
+      if (started) return;
+      started = true;
+      removeInteractionListeners();
       const { Toaster } = await import('react-hot-toast');
       if (!cancelled) setToasterComponent(() => Toaster);
     };
+
+    function onInteraction() {
+      void loadToaster();
+    }
+    INTERACTION_EVENTS.forEach((eventName) =>
+      window.addEventListener(eventName, onInteraction, { once: true, passive: true }),
+    );
 
     const delayHandle = window.setTimeout(() => {
       if (idleWindow.requestIdleCallback) {
@@ -58,6 +76,7 @@ export default function DeferredToaster() {
 
     return () => {
       cancelled = true;
+      removeInteractionListeners();
       window.clearTimeout(delayHandle);
       if (idleHandle !== undefined) idleWindow.cancelIdleCallback?.(idleHandle);
     };

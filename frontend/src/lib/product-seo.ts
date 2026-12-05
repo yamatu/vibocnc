@@ -1,5 +1,5 @@
 import type { CommercePolicySetting, Product } from '@/types';
-import { FALLBACK_COMMERCE_POLICY, resolveWarrantyPeriod } from '@/lib/commerce-policy';
+import { FALLBACK_COMMERCE_POLICY, commercePolicyDestinationCountries, resolveWarrantyPeriod } from '@/lib/commerce-policy';
 
 const GENERIC_PART_TYPE = 'Industrial Automation Part';
 
@@ -62,7 +62,17 @@ function stripLeadingBrand(value: string, brand: string): string {
 }
 
 export function stripProductMarkup(value?: string): string {
-  return normalizeWhitespace(String(value || '').replace(/<[^>]*>/g, ' '));
+  const text = String(value || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+.*$/gm, ' ')
+    .replace(/^\s{0,3}(?:>|[-*+]\s|\d+\.\s)\s*/gm, '')
+    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, '$1$2')
+    .replace(/\*([^*\n]+)\*|_([^_\n]+)_/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1');
+  return normalizeWhitespace(text);
 }
 
 /**
@@ -147,10 +157,12 @@ export function buildProductSeoDescription(
   const warranty = rawWarranty
     .replace(/\bmonths?\b/i, 'month')
     .replace(/\s+/g, '-');
+  const destinations = commercePolicyDestinationCountries(policy);
+  const shipping = destinations.length > 0 ? `shipping to ${destinations.join(', ')}` : 'worldwide shipping';
   const candidates = [
-    `${subject} ${type}, ${availability} for CNC repair and replacement. ${warranty} warranty and worldwide shipping.`,
-    `${subject} ${type}, ${availability}. Compatibility support, ${warranty} warranty and worldwide shipping.`,
-    `${subject} ${type} for CNC repair and replacement, with compatibility support and worldwide shipping.`,
+    `${subject} ${type}, ${availability} for CNC repair and replacement. ${warranty} warranty and ${shipping}.`,
+    `${subject} ${type}, ${availability}. Compatibility support, ${warranty} warranty and ${shipping}.`,
+    `${subject} ${type} for CNC repair and replacement, with compatibility support and ${shipping}.`,
   ];
   const chosen = candidates.find((candidate) => candidate.length <= maxLength) || candidates[candidates.length - 1];
   if (chosen.length <= maxLength) return chosen;

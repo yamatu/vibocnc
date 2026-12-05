@@ -11,6 +11,12 @@ export interface CloudflareCacheSettingResponse {
   auto_clear_redis_on_mutation: boolean;
   auto_purge_interval_minutes: number;
   purge_everything: boolean;
+  crawler_defense_enabled: boolean;
+  crawler_rate_limit_per_minute: number;
+  crawler_challenge_enabled: boolean;
+  crawler_challenge_duration_minutes: number;
+  crawler_challenge_mode: string;
+  allow_known_crawlers: boolean;
   last_purge_at?: string | null;
   updated_at?: string;
   created_at?: string;
@@ -25,6 +31,12 @@ export interface UpdateCloudflareCacheSettingRequest {
   auto_clear_redis_on_mutation?: boolean;
   auto_purge_interval_minutes?: number;
   purge_everything?: boolean;
+  crawler_defense_enabled?: boolean;
+  crawler_rate_limit_per_minute?: number;
+  crawler_challenge_enabled?: boolean;
+  crawler_challenge_duration_minutes?: number;
+  crawler_challenge_mode?: string;
+  allow_known_crawlers?: boolean;
 }
 
 export interface PurgeCacheRequest {

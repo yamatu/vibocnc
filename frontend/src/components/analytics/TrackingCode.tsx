@@ -1,46 +1,40 @@
+import DeferredTrackingScripts, { type TrackingBlock } from './DeferredTrackingScripts';
+
 export interface PublicTrackingConfig {
   enabled?: boolean;
   code?: string;
 }
 
 /**
- * Renders administrator-supplied analytics snippets without putting the
- * complete pasted HTML inside one wrapper script. This supports the usual
- * Google tag snippet (external script + inline gtag setup) and plain JS.
+ * Splits administrator-supplied analytics snippets (the usual Google tag
+ * snippet: external script + inline gtag setup, Clarity loader, plain JS)
+ * into ordered blocks. They are executed by DeferredTrackingScripts after the
+ * page has loaded instead of render-time <script> tags in <head>, so the
+ * ~180 KiB gtag.js and Clarity no longer compete with the first paint.
  */
-export default function TrackingCode({ config }: { config: PublicTrackingConfig | null }) {
+export function parseTrackingBlocks(config: PublicTrackingConfig | null): TrackingBlock[] {
   const code = config?.enabled ? String(config.code || '').trim() : '';
-  if (!code) return null;
+  if (!code) return [];
 
-  const blocks = Array.from(code.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi));
-  if (blocks.length === 0) {
-    return <script dangerouslySetInnerHTML={{ __html: code.replace(/<\/script/gi, '<\\/script') }} />;
+  const scripts = Array.from(code.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi));
+  if (scripts.length === 0) return [{ code }];
+
+  const blocks: TrackingBlock[] = [];
+  for (const [, attributes, body] of scripts) {
+    const type = attributes.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1]?.trim().toLowerCase();
+    if (type && !['text/javascript', 'application/javascript'].includes(type)) continue;
+    const src = attributes.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]?.trim();
+    if (src) {
+      if (/^https:\/\//i.test(src)) blocks.push({ src });
+      continue;
+    }
+    if (body.trim()) blocks.push({ code: body });
   }
+  return blocks;
+}
 
-  return (
-    <>
-      {blocks.map(([, attributes, body], index) => {
-        const srcMatch = attributes.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
-        const src = srcMatch?.[1]?.trim();
-        if (src) {
-          const isHttps = /^https:\/\//i.test(src);
-          if (!isHttps) return null;
-          return (
-            <script
-              key={`tracking-src-${index}`}
-              async={/\basync(?:\s|=|$)/i.test(attributes)}
-              defer={/\bdefer(?:\s|=|$)/i.test(attributes)}
-              src={src}
-            />
-          );
-        }
-        return (
-          <script
-            key={`tracking-inline-${index}`}
-            dangerouslySetInnerHTML={{ __html: body.replace(/<\/script/gi, '<\\/script') }}
-          />
-        );
-      })}
-    </>
-  );
+export default function TrackingCode({ config }: { config: PublicTrackingConfig | null }) {
+  const blocks = parseTrackingBlocks(config);
+  if (blocks.length === 0) return null;
+  return <DeferredTrackingScripts blocks={blocks} />;
 }

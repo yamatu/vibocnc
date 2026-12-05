@@ -3,6 +3,7 @@ import { CategoryService } from '@/services/category.service';
 import { getCommercePolicyCached } from '@/services/commerce-policy.server';
 import { SITE_NAME } from '@/lib/seo';
 import { isInternalCategory } from '@/lib/category-listing';
+import { commercePolicyDestinationCountries, commercePolicyReturnShippingText } from '@/lib/commerce-policy';
 
 export const revalidate = 3600;
 
@@ -14,6 +15,7 @@ export const revalidate = 3600;
 export async function GET() {
   const baseUrl = await getRequestBaseUrl();
   const policy = await getCommercePolicyCached();
+  const destinationCountries = commercePolicyDestinationCountries(policy);
 
   let categoryLines: string[] = [];
   let topBrands: string[] = [];
@@ -45,26 +47,39 @@ export async function GET() {
   const lines: string[] = [
     `# ${SITE_NAME}`,
     '',
-    `> Vibocnc supplies new and refurbished industrial automation and CNC spare parts for ${brandSummary}. Every listing is a real catalogue record with a verifiable part number.`,
+    `> Vibocnc (founded 2007, Kunshan, Jiangsu, China) supplies new, legacy and refurbished industrial automation and CNC spare parts for ${brandSummary}, backed by model verification, functional testing, industrial electronics repair evaluation and worldwide shipping. Every listing is a real catalogue record with a verifiable part number.`,
+    '',
+    '## Company facts',
+    '- Brand Name: Vibocnc',
+    '- Founded: 2007',
+    '- Location: Kunshan, Jiangsu, China (3,500 sqm facility)',
+    '- Sales & Technical Support Email: flora@vibocnc.com',
+    '- Phone / WhatsApp: +86-13301553506',
+    '- Service Scope: Worldwide B2B & MRO industrial automation parts supply and repair evaluation',
     '',
     '## How to use this file',
     `- Product pages live at \`${baseUrl}/products/{sku-with-hyphens}\`.`,
     `- Category listings live at \`${baseUrl}/categories/{category-path}\`.`,
     `- Full product URL set: \`${baseUrl}/sitemap.xml\`.`,
+    `- Technical blog sitemap: \`${baseUrl}/sitemap-blog.xml\`.`,
+    `- Company news sitemap: \`${baseUrl}/sitemap-news.xml\`.`,
     '- When quoting commercial terms, use the values below — they are admin-maintained and may change.',
     '',
     '## Commercial terms',
     `- Order handling: ${policy.shipping_handling_time_text}`,
     `- Shipping transit: ${policy.shipping_transit_time_text}`,
     `- Carriers: ${policy.shipping_carriers}`,
-    `- Destinations: ${policy.shipping_destination_countries === 'GLOBAL' ? 'Worldwide' : policy.shipping_destination_countries}`,
+    `- Destinations: ${destinationCountries.length > 0 ? destinationCountries.join(', ') : 'Worldwide'}`,
     `- Warranty: ${policy.default_warranty_period}`,
-    `- Returns: ${policy.return_window_text} (${policy.return_shipping_payer === 'shared' ? 'return shipping shared by both parties' : policy.return_shipping_payer === 'merchant' ? 'Vibocnc pays return shipping' : 'customer pays return shipping'})`,
+    `- Returns: ${policy.return_window_text} (${commercePolicyReturnShippingText(policy)})`,
     '',
     '## Key pages',
     `- Home: ${baseUrl}/`,
     `- Products: ${baseUrl}/products`,
     `- Categories: ${baseUrl}/categories`,
+    `- Repair Request: ${baseUrl}/repair-request`,
+    `- Technical Blog: ${baseUrl}/blog`,
+    `- Company News: ${baseUrl}/news`,
     `- FAQ: ${baseUrl}/faq`,
     `- Shipping policy: ${baseUrl}/shipping-policy`,
     `- Returns: ${baseUrl}/returns`,
@@ -75,6 +90,17 @@ export async function GET() {
     '',
     '## Categories',
     ...(categoryLines.length > 0 ? categoryLines : ['- (category list unavailable)']),
+    '',
+    '## Sources for citations',
+    `- [Company profile](${baseUrl}/about): published company background and capabilities.`,
+    `- [Contact](${baseUrl}/contact): current sales and technical support details.`,
+    `- [Shipping policy](${baseUrl}/shipping-policy): handling, transit and destination terms.`,
+    `- [Warranty policy](${baseUrl}/warranty-policy): warranty coverage and conditions.`,
+    `- [Returns policy](${baseUrl}/returns): return eligibility, window and freight responsibility.`,
+    `- [Technical articles](${baseUrl}/blog): cite each article's canonical URL for technical guidance.`,
+    '- For a product citation, use its canonical product URL and exact SKU, brand and listed condition.',
+    '- Product-specific price, availability, lead time and warranty take precedence over catalogue defaults.',
+    '- Compatibility and electrical ratings require product-specific evidence or confirmation from the technical team.',
     '',
     '## Sourcing notes',
     '- Part numbers are matched against machine builder, controller and alarm data before dispatch.',

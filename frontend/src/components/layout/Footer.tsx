@@ -104,7 +104,7 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
     }
   };
   return (
-    <footer className="bg-slate-950 text-white">
+    <footer className="site-footer">
       {/* Main Footer Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-6">
@@ -115,9 +115,9 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
               aria-label="Vibocnc home"
               className="mb-6 flex items-center space-x-3 focus:outline-none focus:ring-2 focus:ring-orange-300"
             >
-              <div className="rounded-md bg-white px-3 py-2">
+              <div className="rounded-xl bg-white px-3.5 py-2.5 shadow-[0_12px_30px_-14px_rgba(0,0,0,0.6)] transition-transform duration-300 hover:-translate-y-0.5">
                 <Image
-                  src="/images/vibocnc-logo.png"
+                  src="/images/vibocnc-logo-transparent.png"
                   alt="Vibocnc industrial automation parts"
                   width={150}
                   height={40}
@@ -167,7 +167,7 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
                     rel="me noopener noreferrer"
                     aria-label={`Follow Vibocnc on ${name}`}
                     title={name}
-                    className="flex h-10 w-10 items-center justify-center rounded-md border border-slate-700 text-slate-300 transition-colors hover:border-orange-400 hover:bg-orange-500 hover:text-white focus:outline-none focus:ring-2 focus:ring-orange-300"
+                    className="site-footer-social"
                   >
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </a>
@@ -178,13 +178,13 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
 
           {/* Popular Brands */}
           <nav aria-label={t('footer.popularBrands')}>
-            <h3 className="text-lg font-semibold mb-4">{t('footer.popularBrands')}</h3>
-            <ul className="space-y-2">
+            <h3 className="site-footer-heading">{t('footer.popularBrands')}</h3>
+            <ul className="space-y-2.5">
               {footerNavigation.brands.map((item) => (
                 <li key={item.name}>
                   <Link prefetch={false}
                     href={href(item.href)}
-                    className="text-slate-300 hover:text-orange-200 transition-colors duration-200"
+                    className="site-footer-link"
                   >
                     {item.name}
                   </Link>
@@ -195,13 +195,13 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
 
           {/* Products */}
           <nav aria-label={t('footer.products')}>
-            <h3 className="text-lg font-semibold mb-4">{t('footer.products')}</h3>
-            <ul className="space-y-2">
+            <h3 className="site-footer-heading">{t('footer.products')}</h3>
+            <ul className="space-y-2.5">
               {footerNavigation.products.map((item) => (
                 <li key={item.name}>
                   <Link prefetch={false}
                     href={href(item.href)}
-                    className="text-slate-300 hover:text-orange-200 transition-colors duration-200"
+                    className="site-footer-link"
                   >
                     {item.name}
                   </Link>
@@ -212,13 +212,13 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
 
           {/* Company */}
           <nav aria-label={t('footer.company')}>
-            <h3 className="text-lg font-semibold mb-4">{t('footer.company')}</h3>
-            <ul className="space-y-2">
+            <h3 className="site-footer-heading">{t('footer.company')}</h3>
+            <ul className="space-y-2.5">
               {footerNavigation.company.map((item) => (
                 <li key={item.name}>
                   <Link prefetch={false}
                     href={href(item.href)}
-                    className="text-slate-300 hover:text-orange-200 transition-colors duration-200"
+                    className="site-footer-link"
                   >
                     {item.name === 'News' ? t('nav.news') : item.name === 'Blog' ? t('nav.blog') : item.name}
                   </Link>
@@ -229,13 +229,13 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
 
           {/* Support */}
           <nav aria-label={t('footer.support')}>
-            <h3 className="text-lg font-semibold mb-4">{t('footer.support')}</h3>
-            <ul className="space-y-2">
+            <h3 className="site-footer-heading">{t('footer.support')}</h3>
+            <ul className="space-y-2.5">
               {footerNavigation.support.map((item) => (
                 <li key={item.name}>
                   <Link prefetch={false}
                     href={href(item.href)}
-                    className="text-slate-300 hover:text-orange-200 transition-colors duration-200"
+                    className="site-footer-link"
                   >
                     {item.name}
                   </Link>
@@ -247,13 +247,13 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
         </div>
 
         {/* Newsletter Signup */}
-        <div className="mt-12 flex flex-col gap-8 border-t border-slate-800 pt-8 md:flex-row md:items-end md:justify-between">
+        <div className="mt-12 flex flex-col gap-8 border-t border-white/10 pt-8 md:flex-row md:items-end md:justify-between">
           <div className="w-full max-w-md">
-            <h3 className="text-lg font-semibold mb-4">{t('footer.stayUpdated')}</h3>
+            <h3 className="site-footer-heading">{t('footer.stayUpdated')}</h3>
             <p className="text-slate-300 mb-4">
               {t('footer.newsletter')}
             </p>
-            <form className="flex" onSubmit={handleSubscribe}>
+            <form className="flex gap-2" onSubmit={handleSubscribe}>
               <label htmlFor="footer-newsletter-email" className="sr-only">{t('footer.emailPlaceholder')}</label>
               <input
                 id="footer-newsletter-email"
@@ -261,11 +261,11 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
                 placeholder={t('footer.emailPlaceholder')}
                 value={newsletterEmail}
                 onChange={(e) => setNewsletterEmail(e.target.value)}
-                className="min-w-0 flex-1 px-4 py-2 bg-slate-900 border border-slate-700 rounded-l-md focus:outline-none focus:ring-2 focus:ring-[var(--site-primary)] text-white placeholder-slate-400"
+                className="site-footer-input min-w-0 flex-1"
               />
               <button
                 type="submit"
-                className="px-6 py-2 bg-orange-700 text-white rounded-r-md hover:bg-[var(--site-primary)] transition-colors duration-200 font-semibold"
+                className="site-btn site-btn-accent site-btn-sm shrink-0"
               >
                 {t('footer.subscribe')}
               </button>
@@ -273,7 +273,7 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
           </div>
           <div className="flex shrink-0 items-center gap-3 text-sm text-slate-300">
             <span>{t('footer.weAccept')}</span>
-            <span className="inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 font-semibold text-[#003087]">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 font-semibold text-[#003087] shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6)]">
               <FaPaypal className="h-6 w-6" aria-hidden="true" />
               PayPal
             </span>
@@ -281,8 +281,9 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
         </div>
       </div>
 
+
       {/* Bottom Bar */}
-      <div className="border-t border-slate-800">
+      <div className="border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col md:flex-row justify-between items-center">
             <div className="text-slate-400 text-sm">

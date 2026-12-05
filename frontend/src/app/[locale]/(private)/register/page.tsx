@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -15,7 +15,14 @@ import {
   EnvelopeIcon,
   LockClosedIcon,
   PhoneIcon,
-  BuildingOfficeIcon
+  BuildingOfficeIcon,
+  KeyIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  ClipboardDocumentListIcon,
+  ShieldCheckIcon,
+  TruckIcon,
+  ChatBubbleLeftRightIcon,
 } from '@heroicons/react/24/outline';
 
 const registerSchema = yup.object({
@@ -32,6 +39,52 @@ const registerSchema = yup.object({
 
 type RegisterFormData = yup.InferType<typeof registerSchema>;
 
+const BENEFITS = [
+  { icon: ClipboardDocumentListIcon, title: 'Orders & quotes in one place', text: 'Review order details and follow your requests from your account.' },
+  { icon: ShieldCheckIcon, title: 'Verified contact details', text: 'A confirmed email helps our team reply faster and avoid mistakes.' },
+  { icon: BuildingOfficeIcon, title: 'Company purchasing profile', text: 'Keep your company and phone details ready for repeat orders.' },
+  { icon: TruckIcon, title: 'Worldwide delivery updates', text: 'Get shipping information for international orders by email.' },
+];
+
+const STATS = [
+  { value: '15+', label: 'Years experience' },
+  { value: '20+', label: 'Automation brands' },
+  { value: '3,500', label: 'sqm facility' },
+];
+
+type FieldProps = {
+  id: string;
+  label: string;
+  required?: boolean;
+  icon: typeof UserIcon;
+  error?: string;
+  hint?: string;
+  className?: string;
+  children: ReactNode;
+};
+
+function Field({ id, label, required, icon: Icon, error, hint, className, children }: FieldProps) {
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-slate-700">
+        {label}
+        {required && <span className="ml-0.5 text-orange-600">*</span>}
+      </label>
+      <div className="relative">
+        <Icon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        {children}
+      </div>
+      {error ? (
+        <p id={`${id}-error`} className="mt-1.5 text-xs font-medium text-red-600" role="alert">{error}</p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-slate-500">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+const inputClass = 'site-input auth-register-input block w-full appearance-none pr-3 placeholder-slate-400';
+
 export default function RegisterPage() {
   const router = useRouter();
   const { register: registerUser, isLoading, isAuthenticated } = useCustomer();
@@ -39,6 +92,8 @@ export default function RegisterPage() {
   const [emailCfg, setEmailCfg] = useState<{ enabled: boolean; verification_enabled: boolean; code_resend_seconds: number } | null>(null);
   const [sendingCode, setSendingCode] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const {
     register,
@@ -47,6 +102,7 @@ export default function RegisterPage() {
     formState: { errors },
   } = useForm<RegisterFormData>({
     resolver: yupResolver(registerSchema),
+    defaultValues: { email_code: '', phone: '', company: '' },
   });
 
   const emailValue = watch('email');
@@ -120,225 +176,241 @@ export default function RegisterPage() {
     }
   };
 
+  const describedBy = (id: keyof RegisterFormData, hasHint = false) =>
+    errors[id] ? `${id}-error` : hasHint ? `${id}-hint` : undefined;
+
   return (
     <Layout>
-      <div className="site-auth-shell px-4 py-12 sm:px-6 lg:px-8">
-        <div className="mx-auto grid max-w-6xl items-start gap-10 lg:grid-cols-[1fr_34rem]">
-          <div className="pt-4 text-white lg:sticky lg:top-28">
-            <span className="site-hero-kicker">Trade account</span>
-            <h1 className="mt-5 max-w-2xl text-4xl font-bold leading-tight sm:text-5xl">
-              Build a faster purchasing workflow for industrial spare parts.
-            </h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-blue-100">
-              Create an account for repeat ordering, verified contact details, and cleaner communication with the Vibocnc team.
-            </p>
-            <div className="mt-8 space-y-3 text-sm text-blue-50">
-              {['Centralized order details', 'Email verification support', 'Company purchasing profile'].map((item) => (
-                <div key={item} className="flex items-center gap-3">
-                  <span className="h-1.5 w-8 rounded-full bg-orange-300" />
-                  <span>{item}</span>
+      <div className="auth-register-page px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+        <div className="auth-register-card mx-auto grid max-w-6xl overflow-hidden lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+          {/* Brand / benefits panel */}
+          <aside className="auth-register-aside hidden flex-col justify-between gap-10 p-10 text-white lg:flex xl:p-12">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-blue-100">
+                <span className="h-1.5 w-1.5 rounded-full bg-orange-400" aria-hidden="true" />
+                Trade account
+              </span>
+              <h1 className="mt-6 text-3xl font-bold leading-tight xl:text-4xl">
+                Create your Vibocnc trade account
+              </h1>
+              <p className="mt-4 max-w-md text-[15px] leading-7 text-blue-100/90">
+                One account for sourcing CNC and industrial automation parts: faster quotes, repeat orders and clear communication with our team.
+              </p>
+
+              <ul className="mt-9 space-y-5">
+                {BENEFITS.map(({ icon: Icon, title, text }) => (
+                  <li key={title} className="flex gap-4">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10">
+                      <Icon className="h-5 w-5 text-orange-300" aria-hidden="true" />
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-white">{title}</span>
+                      <span className="mt-0.5 block text-sm leading-6 text-blue-100/80">{text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <dl className="grid grid-cols-3 divide-x divide-white/15 rounded-2xl border border-white/15 bg-white/[0.06]">
+              {STATS.map((s) => (
+                <div key={s.label} className="px-3 py-4 text-center">
+                  <dt className="sr-only">{s.label}</dt>
+                  <dd className="text-2xl font-black text-white">{s.value}</dd>
+                  <dd className="mt-0.5 text-xs text-blue-100/80">{s.label}</dd>
                 </div>
               ))}
-            </div>
-          </div>
+            </dl>
+          </aside>
 
-          <div className="w-full">
-          <div className="site-auth-card px-5 py-8 sm:px-8">
-            <div className="text-center">
-              <div className="site-auth-mark mx-auto">
-                <UserIcon className="h-7 w-7" />
-              </div>
-              <h2 className="mt-5 text-2xl font-bold text-slate-950">
-                Create your account
-              </h2>
+          {/* Form panel */}
+          <div className="px-5 py-8 sm:px-10 sm:py-10 xl:px-14 xl:py-12">
+            <div className="mb-8">
+              <span className="mb-3 inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-[var(--site-primary)] lg:hidden">
+                Trade account
+              </span>
+              <h2 className="text-2xl font-bold text-slate-950 sm:text-[1.75rem]">Create your account</h2>
               <p className="mt-2 text-sm text-slate-600">
                 Already have an account?{' '}
-                <Link href="/login" className="site-link-accent">
-                  Sign in
-                </Link>
+                <Link href="/login" className="site-link-accent">Sign in</Link>
               </p>
             </div>
 
-            <div className="mt-8">
-            <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
-              {/* Full Name */}
-              <div>
-                <label htmlFor="full_name" className="block text-sm font-semibold text-slate-700">
-                  Full Name *
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <UserIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('full_name')}
-                    type="text"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="John Doe"
-                  />
-                </div>
-                {errors.full_name && (
-                  <p className="mt-2 text-sm text-red-600">{errors.full_name.message}</p>
-                )}
-              </div>
+            <form className="space-y-7" onSubmit={handleSubmit(onSubmit)}>
+              <fieldset>
+                <legend className="mb-4 flex w-full items-center gap-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                  Contact details
+                  <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+                </legend>
+                <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
+                  <Field id="full_name" label="Full name" required icon={UserIcon} error={errors.full_name?.message}>
+                    <input
+                      id="full_name"
+                      {...register('full_name')}
+                      type="text"
+                      autoComplete="name"
+                      aria-invalid={errors.full_name ? 'true' : 'false'}
+                      aria-describedby={describedBy('full_name')}
+                      className={inputClass}
+                      placeholder="John Doe"
+                    />
+                  </Field>
 
-              {/* Email */}
-              <div>
-                <label htmlFor="email" className="block text-sm font-semibold text-slate-700">
-                  Email address *
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <EnvelopeIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('email')}
-                    type="email"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="you@example.com"
-                  />
-                </div>
-                {errors.email && (
-                  <p className="mt-2 text-sm text-red-600">{errors.email.message}</p>
-                )}
-              </div>
+                  <Field id="company" label="Company" icon={BuildingOfficeIcon}>
+                    <input
+                      id="company"
+                      {...register('company')}
+                      type="text"
+                      autoComplete="organization"
+                      className={inputClass}
+                      placeholder="Your company name"
+                    />
+                  </Field>
 
-              {/* Email Code */}
-              <div>
-                <label htmlFor="email_code" className="block text-sm font-semibold text-slate-700">
-                  Email verification code {verificationRequired ? '*' : ''}
-                </label>
-                <div className="mt-1 flex gap-2">
-                  <input
-                    {...register('email_code')}
-                    type="text"
-                    className="site-input block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="123456"
-                  />
-                  <button
-                    type="button"
-                    onClick={sendCode}
-                    disabled={sendingCode || cooldown > 0 || !verificationRequired}
-                    className="site-secondary-action shrink-0 px-3 py-2.5 text-sm disabled:opacity-50"
-                  >
-                    {cooldown > 0 ? `${cooldown}s` : sendingCode ? 'Sending...' : 'Send'}
-                  </button>
-                </div>
-                {verificationRequired ? (
-                  <p className="mt-1 text-xs text-gray-500">We will send a 6-digit code to your email.</p>
-                ) : (
-                  <p className="mt-1 text-xs text-gray-500">Email verification is currently disabled.</p>
-                )}
-              </div>
+                  <Field id="email" label="Email address" required icon={EnvelopeIcon} error={errors.email?.message}>
+                    <input
+                      id="email"
+                      {...register('email')}
+                      type="email"
+                      autoComplete="email"
+                      aria-invalid={errors.email ? 'true' : 'false'}
+                      aria-describedby={describedBy('email')}
+                      className={inputClass}
+                      placeholder="you@company.com"
+                    />
+                  </Field>
 
-              {/* Phone (Optional) */}
-              <div>
-                <label htmlFor="phone" className="block text-sm font-semibold text-slate-700">
-                  Phone Number
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <PhoneIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('phone')}
-                    type="tel"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="+1 (555) 000-0000"
-                  />
-                </div>
-              </div>
+                  <Field id="phone" label="Phone / WhatsApp" icon={PhoneIcon}>
+                    <input
+                      id="phone"
+                      {...register('phone')}
+                      type="tel"
+                      autoComplete="tel"
+                      className={inputClass}
+                      placeholder="+1 555 000 0000"
+                    />
+                  </Field>
 
-              {/* Company (Optional) */}
-              <div>
-                <label htmlFor="company" className="block text-sm font-semibold text-slate-700">
-                  Company
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <BuildingOfficeIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('company')}
-                    type="text"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="Your Company Name"
-                  />
+                  {verificationRequired && (
+                    <div className="sm:col-span-2">
+                      <label htmlFor="email_code" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        Email verification code<span className="ml-0.5 text-orange-600">*</span>
+                      </label>
+                      <div className="flex gap-3">
+                        <div className="relative min-w-0 flex-1">
+                          <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                          <input
+                            id="email_code"
+                            {...register('email_code')}
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            aria-describedby="email_code-hint"
+                            className={`${inputClass} tracking-[0.3em]`}
+                            placeholder="123456"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={sendCode}
+                          disabled={sendingCode || cooldown > 0}
+                          className="site-secondary-action h-11 w-36 shrink-0 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {cooldown > 0 ? `Resend in ${cooldown}s` : sendingCode ? 'Sending...' : 'Send code'}
+                        </button>
+                      </div>
+                      <p id="email_code-hint" className="mt-1.5 text-xs text-slate-500">
+                        Enter your email above, then click &ldquo;Send code&rdquo;. We will email you a 6-digit code.
+                      </p>
+                    </div>
+                  )}
                 </div>
-              </div>
+              </fieldset>
 
-              {/* Password */}
-              <div>
-                <label htmlFor="password" className="block text-sm font-semibold text-slate-700">
-                  Password *
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <LockClosedIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('password')}
-                    type="password"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="********"
-                  />
+              <fieldset>
+                <legend className="mb-4 flex w-full items-center gap-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+                  Password
+                  <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+                </legend>
+                <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
+                  <Field id="password" label="Password" required icon={LockClosedIcon} error={errors.password?.message} hint="At least 6 characters">
+                    <input
+                      id="password"
+                      {...register('password')}
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      aria-invalid={errors.password ? 'true' : 'false'}
+                      aria-describedby={describedBy('password', true)}
+                      className={`${inputClass} pr-11`}
+                      placeholder="********"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-700"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
+                    </button>
+                  </Field>
+
+                  <Field id="confirmPassword" label="Confirm password" required icon={LockClosedIcon} error={errors.confirmPassword?.message}>
+                    <input
+                      id="confirmPassword"
+                      {...register('confirmPassword')}
+                      type={showConfirm ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      aria-invalid={errors.confirmPassword ? 'true' : 'false'}
+                      aria-describedby={describedBy('confirmPassword')}
+                      className={`${inputClass} pr-11`}
+                      placeholder="********"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirm((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-700"
+                      aria-label={showConfirm ? 'Hide password' : 'Show password'}
+                    >
+                      {showConfirm ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
+                    </button>
+                  </Field>
                 </div>
-                {errors.password && (
-                  <p className="mt-2 text-sm text-red-600">{errors.password.message}</p>
-                )}
-              </div>
+              </fieldset>
 
-              {/* Confirm Password */}
-              <div>
-                <label htmlFor="confirmPassword" className="block text-sm font-semibold text-slate-700">
-                  Confirm Password *
-                </label>
-                <div className="mt-1 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <LockClosedIcon className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <input
-                    {...register('confirmPassword')}
-                    type="password"
-                    className="site-input pl-10 block w-full appearance-none px-3 py-2.5 placeholder-gray-400 sm:text-sm"
-                    placeholder="********"
-                  />
-                </div>
-                {errors.confirmPassword && (
-                  <p className="mt-2 text-sm text-red-600">{errors.confirmPassword.message}</p>
-                )}
-              </div>
-
-              {/* Terms */}
-              <div className="flex items-center">
+              <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                 <input
                   id="terms"
                   name="terms"
                   type="checkbox"
                   required
-                  className="h-4 w-4 rounded border-gray-300"
+                  className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-[var(--site-primary)]"
                 />
-                <label htmlFor="terms" className="ml-2 block text-sm text-gray-900">
+                <label htmlFor="terms" className="text-sm leading-6 text-slate-700">
                   I agree to the{' '}
-                  <a href="#" className="site-link-accent">
-                    Terms and Conditions
-                  </a>
+                  <Link href="/terms" className="site-link-accent" target="_blank">Terms and Conditions</Link>
+                  {' '}and{' '}
+                  <Link href="/privacy" className="site-link-accent" target="_blank">Privacy Policy</Link>.
                 </label>
               </div>
 
-              {/* Submit */}
-              <div>
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="site-primary-action w-full px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isLoading ? 'Creating account...' : 'Create account'}
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="site-primary-action h-12 w-full px-4 text-base disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isLoading ? 'Creating account...' : 'Create account'}
+              </button>
+
+              <p className="flex items-center justify-center gap-2 text-center text-sm text-slate-500">
+                <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Just need a price?{' '}
+                  <Link href="/contact?inquiry_type=quote" className="site-link-accent">Request a quote</Link>
+                  {' '}without an account.
+                </span>
+              </p>
             </form>
-          </div>
-        </div>
           </div>
         </div>
       </div>

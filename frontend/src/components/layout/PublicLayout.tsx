@@ -5,6 +5,7 @@ import DeferredPublicWidgets from './DeferredPublicWidgets';
 import type { SocialMediaSettings } from '@/types';
 import FloatingCartButton from '../cart/FloatingCartButton';
 import { CartSidebar } from '../cart/CartSidebar';
+import ScrollReveal from '../common/ScrollReveal';
 
 interface PublicLayoutProps {
   children: ReactNode;
@@ -28,6 +29,7 @@ export function PublicLayout({ children, socialMediaSettings }: PublicLayoutProp
       <FloatingCartButton />
       <CartSidebar />
       <DeferredPublicWidgets />
+      <ScrollReveal />
     </div>
   );
 }

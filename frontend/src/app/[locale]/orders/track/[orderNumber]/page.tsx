@@ -1,5 +1,7 @@
 'use client';
 
+import { isAxiosError } from 'axios';
+import { apiClient } from '@/lib/api';
 import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
@@ -27,6 +29,11 @@ export default function OrderTrackingPage() {
   const orderNumber = params.orderNumber as string;
   const { locale, t, href } = usePublicI18n();
 
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [verificationMessage, setVerificationMessage] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +42,12 @@ export default function OrderTrackingPage() {
     try {
       setLoading(true);
       setError(null);
+      setNeedsVerification(false);
+      setOrder(null);
       const orderData = await OrderService.getOrderByNumber(orderNum);
       setOrder(orderData);
-    } catch {
+    } catch (err: unknown) {
+      setNeedsVerification(isAxiosError(err) && (err.response?.status === 403 || err.response?.status === 404));
       setError(t('order.notFoundDescription'));
       toast.error(t('order.loadError'));
     } finally {
@@ -117,10 +127,41 @@ export default function OrderTrackingPage() {
           <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="text-center">
               <XCircleIcon className="h-12 w-12 text-red-500 mx-auto mb-4" />
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('order.notFound')}</h1>
+              <h1 className="text-2xl font-bold text-gray-900 mb-2">{needsVerification ? 'Verify order access' : t('order.notFound')}</h1>
               <p className="text-gray-600 mb-6">
                 {error || t('order.notFoundDescription')}
               </p>
+              {needsVerification && (
+                <form className="max-w-md mx-auto mb-6 space-y-3" onSubmit={async (event) => {
+                  event.preventDefault();
+                  setVerifying(true);
+                  try {
+                    await apiClient.post(`/orders/track/${encodeURIComponent(orderNumber)}/access`, { email, code });
+                    await fetchOrder(orderNumber);
+                  } catch {
+                    setVerificationMessage('Verification failed. Check your code or request a new one.');
+                  } finally { setVerifying(false); }
+                }}>
+                  <label className="block text-left">Order email
+                    <input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="block w-full border rounded p-3 mt-1" />
+                  </label>
+                  <button type="button" disabled={verifying || !email} className="underline disabled:opacity-50" onClick={async () => {
+                    setVerifying(true);
+                    try {
+                      const response = await apiClient.post<{ message: string }>(`/orders/track/${encodeURIComponent(orderNumber)}/code`, { email });
+                      setVerificationMessage(response.data.message);
+                    } catch {
+                      setVerificationMessage('Unable to send code. Please wait and retry or contact support.');
+                    } finally { setVerifying(false); }
+                  }}>Send verification code</button>
+                  <label className="block text-left">Email verification code
+                    <input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} className="block w-full border rounded p-3 mt-1" autoComplete="one-time-code" />
+                  </label>
+                  <button type="submit" disabled={verifying} className="w-full site-primary-action rounded p-3 disabled:opacity-50">View order</button>
+                  <p role="status" className="text-sm text-gray-600">{verificationMessage}</p>
+                  <Link href={href('/contact')} className="inline-block underline">Contact support</Link>
+                </form>
+              )}
               <Link
                 href={href('/')}
                 className="site-primary-action px-4 py-2 text-sm"

@@ -11,6 +11,9 @@ import {
   stripLocaleFromPathname,
 } from '@/lib/i18n/config';
 import { PUBLIC_CONTENT_SIGNAL_POLICY } from '@/lib/robots';
+import { hasTranslationForLocale } from '@/lib/i18n/content';
+import { toProductPathId } from '@/lib/utils';
+import type { Product } from '@/types';
 
 // Define protected routes
 const protectedRoutes = ['/admin'];
@@ -248,6 +251,39 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = `/sitemap-products/${productsSitemapMatch[1]}`;
     return NextResponse.rewrite(url);
+  }
+
+  // Resolve untranslated product redirects before page rendering. Cold ISR
+  // redirects in Next 15 can send duplicate Location headers on the first visit.
+  if (pathLocale && pathLocale !== DEFAULT_PUBLIC_LOCALE && /^\/products\/[^/]+$/.test(pathname)) {
+    try {
+      const slug = decodeURIComponent(pathname.slice('/products/'.length));
+      const sku = slug.trim().replace(/^fanuc[\-\s]*/i, '').replace(/[\/\\]+/g, '-').replace(/\s+/g, '-').replace(/-+/g, '-').toUpperCase();
+      const query = new URLSearchParams({ sku });
+      const productResponse = await fetch(`${getBackendBaseUrl()}/api/v1/public/products/sku?${query}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (productResponse.ok) {
+        const payload = await productResponse.json() as { success?: boolean; data?: Product };
+        const product = payload.success ? payload.data : undefined;
+        if (product && !hasTranslationForLocale(product.translations, pathLocale)) {
+          const target = request.nextUrl.clone();
+          target.pathname = `/products/${toProductPathId(product.sku)}`;
+          return NextResponse.redirect(target, 308);
+        }
+      } else if (productResponse.status !== 404) {
+        return new NextResponse('Product temporarily unavailable', {
+          status: 503,
+          headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
+        });
+      }
+    } catch {
+      return new NextResponse('Product temporarily unavailable', {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
+      });
+    }
   }
 
   // Handle product URL redirects for SEO-friendly URLs

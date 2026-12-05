@@ -99,6 +99,7 @@ export class CategoryService {
           (error.code === 23 && error.constructor?.name === 'TimeoutError') ||
           error.response?.status === 404 ||
           (error.response?.status && error.response.status >= 500)) {
+        if (process.env.NODE_ENV === 'production') throw error;
         console.warn('🔧 Backend server appears to be down or timed out, returning mock categories');
         return this.getMockCategories();
       }

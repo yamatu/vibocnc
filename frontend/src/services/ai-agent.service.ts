@@ -9,7 +9,8 @@ export type AIAgentActionType =
   | 'upsert_product_translation'
   | 'upsert_category_translation'
   | 'assign_product_category'
-  | 'start_category_optimization';
+  | 'start_category_optimization'
+  | 'start_content_optimization';
 
 export interface AIAgentAction {
   type: AIAgentActionType;

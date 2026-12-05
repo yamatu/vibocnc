@@ -62,11 +62,11 @@ export default function BrandsSection({ content }: { content?: HomepageContent |
   ];
 
   return (
-    <section id="brands-we-supply" className="home-deferred-section border-y border-slate-200 bg-[var(--site-primary-soft)] py-16 lg:py-20">
+    <section id="brands-we-supply" className="home-deferred-section border-y border-slate-200 bg-[var(--site-surface-alt)] py-16 lg:py-24">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.78fr_2.22fr] lg:px-8">
         <div className="self-center">
-          <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-[var(--site-primary)]">Multi-brand supply</p>
-          <h2 className="text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">{title}</h2>
+          <p className="site-kicker mb-3">Multi-brand supply</p>
+          <h2 className="site-section-title">{title}</h2>
           <p className="mt-5 max-w-lg text-base leading-7 text-slate-600">{description}</p>
           <div className="home-brand-summary mt-6 border-t border-slate-300 pt-5">
             <p className="text-sm leading-6 text-slate-700">
@@ -91,7 +91,7 @@ export default function BrandsSection({ content }: { content?: HomepageContent |
               key={brand.name}
               href={href(getBrandHref(brand))}
               aria-label={`${brand.name} industrial automation parts`}
-              className="group flex min-h-32 flex-col justify-between rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-blue-300 hover:shadow-lg"
+              className="site-card group flex min-h-32 flex-col justify-between p-5"
             >
               {brand.logo || bundledBrandLogo(brand.name) ? (
                 <span className="flex h-10 items-center">

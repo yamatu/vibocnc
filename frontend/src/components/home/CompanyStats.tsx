@@ -58,14 +58,14 @@ export function CompanyStats({ content }: Props) {
   };
 
   return (
-    <section id="company-stats" className="home-deferred-section py-20 bg-slate-50">
+    <section id="company-stats" className="home-deferred-section py-20 lg:py-24 bg-[var(--site-surface-alt)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-950 mb-4">
+        <div className="site-section-head text-center mb-14">
+          <h2 className="site-section-title mb-4">
             {locale === 'en' ? data.headerTitle : t('home.stats.title')}
           </h2>
-          <p className="text-xl text-slate-600 max-w-4xl mx-auto">
+          <p className="site-section-lead max-w-3xl mx-auto">
             {locale === 'en' ? data.headerDescription : t('home.stats.description')}
           </p>
         </div>
@@ -78,7 +78,7 @@ export function CompanyStats({ content }: Props) {
             return (
               <div
                 key={stat.id}
-                className="bg-white rounded-lg border border-slate-200 p-5 sm:p-6 lg:p-8 shadow-sm hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1"
+                className="site-card p-5 sm:p-6 lg:p-8"
               >
                 <div className="flex items-center justify-center mb-4 sm:mb-6">
                   <div className={`p-3 sm:p-4 rounded-lg bg-slate-50 ${stat.color}`}>
@@ -117,13 +117,13 @@ export function CompanyStats({ content }: Props) {
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <a
                 href={href(data.ctaPrimary?.href || '/contact')}
-                className="bg-orange-700 hover:bg-[var(--site-primary)] text-white px-8 py-3 rounded-md font-semibold transition-colors duration-300"
+                className="site-btn site-btn-accent"
               >
                 {locale === 'en' ? data.ctaPrimary?.text || t('home.stats.contact') : t('home.stats.contact')}
               </a>
               <a
                 href={href(data.ctaSecondary?.href || '/products')}
-                className="border border-white/50 text-white hover:bg-white hover:text-slate-950 px-8 py-3 rounded-md font-semibold transition-colors duration-300"
+                className="site-btn site-btn-ghost"
               >
                 {locale === 'en' ? data.ctaSecondary?.text || t('home.stats.browse') : t('home.stats.browse')}
               </a>

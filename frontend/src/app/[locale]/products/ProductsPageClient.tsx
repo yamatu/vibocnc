@@ -21,7 +21,7 @@ import { formatCurrency, getDefaultProductImageWithSku, getProductImageUrl, isDe
 import { useCartStore } from '@/store/cart.store';
 import { buildQuoteProductContext, useQuoteModalStore } from '@/store/quote-modal.store';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
-import { buildProductListingPath, normalizeProductPageSize, PRODUCT_PAGE_SIZES } from '@/lib/product-listing';
+import { buildProductListingPath, normalizeProductPageSize, PRODUCT_PAGE_SIZES, PRODUCT_SORT_OPTIONS, resolveProductSort } from '@/lib/product-listing';
 import type { Category, CategoryNavigationNode, Product } from '@/types';
 
 interface ProductsPageClientProps {
@@ -46,7 +46,7 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
 
   const [searchQuery, setSearchQuery] = useState(initialData.searchQuery);
   const selectedCategory = initialData.selectedCategory;
-  const [sortBy, setSortBy] = useState('name');
+  const sortBy = resolveProductSort(searchParams);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const currentPage = initialData.currentPage;
@@ -62,29 +62,7 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
     setSearchQuery(initialData.searchQuery);
   }, [initialData.searchQuery]);
 
-  // Client-side sorting only (filtering is done server-side)
-  const sortedProducts = [...initialData.products].sort((a, b) => {
-    switch (sortBy) {
-      case 'name_desc':
-        return b.name.localeCompare(a.name);
-      case 'price_asc':
-        return a.price - b.price;
-      case 'price_desc':
-        return b.price - a.price;
-      case 'created_at':
-        return new Date(b.created_at || b.updated_at).getTime() - new Date(a.created_at || a.updated_at).getTime();
-      case 'stock_desc':
-        return (b.stock_quantity || 0) - (a.stock_quantity || 0);
-      case 'featured':
-        // Featured products first, then by name
-        if (a.is_featured && !b.is_featured) return -1;
-        if (!a.is_featured && b.is_featured) return 1;
-        return a.name.localeCompare(b.name);
-      case 'name':
-      default:
-        return a.name.localeCompare(b.name);
-    }
-  });
+  const sortedProducts = initialData.products;
 
   // Use server-side pagination data
   const totalPages = initialData.totalPages;
@@ -114,7 +92,6 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
   const clearAllFilters = () => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     setSearchQuery('');
-    setSortBy('name');
 
     // Update URL
     router.push(href(buildProductListingPath({}, { page_size: pageSize })));
@@ -194,10 +171,10 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
           </div>
         </div>
 
-        <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex flex-col lg:flex-row gap-8">
-            {/* Sidebar Filters */}
-            <div className="lg:w-64 space-y-6">
+            {/* Sidebar Filters: follows the page while scrolling on desktop */}
+            <aside className="space-y-6 lg:sticky lg:top-28 lg:w-64 lg:shrink-0 lg:self-start">
               {/* Search */}
               <div className="site-panel p-6">
                 <h3 className="text-lg font-semibold text-slate-950 mb-4">{t('products.search')}</h3>
@@ -233,9 +210,7 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
                   allLabel={t('footer.allProducts')}
                 />
               </div>
-
-
-            </div>
+            </aside>
 
             {/* Main Content */}
             <div className="min-w-0 flex-1">
@@ -285,7 +260,12 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
                       {/* Sort */}
                       <select
                         value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value)}
+                        onChange={(event) => {
+                          if (searchTimer.current) clearTimeout(searchTimer.current);
+                          router.push(href(buildProductListingPath(searchParams, {
+                            ...PRODUCT_SORT_OPTIONS[event.target.value], page: 1, search: searchQuery.trim(),
+                          })), { scroll: false });
+                        }}
                         className="site-select w-full px-3 py-2 text-sm sm:w-auto"
                       >
                         <option value="name">{t('products.sortNameAsc')}</option>
@@ -329,7 +309,7 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
 
               {/* Products Grid/List */}
               {viewMode === 'grid' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-4">
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                   {sortedProducts.map((product) => (
                     <div key={product.id} className="site-product-card">
                       <div className="relative">
@@ -340,7 +320,7 @@ export default function ProductsPageClient({ initialData, searchParams }: Produc
                             alt={`${product.name} - ${product.sku} | Professional ${product.category?.name || 'Industrial'} Part | In Stock at Vibocnc`}
                             width={300}
                             height={300}
-                            sizes="(min-width: 1536px) 15vw, (min-width: 1280px) 20vw, (min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                            sizes="(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
                             className="h-full w-full object-contain object-center p-3 transition-transform duration-300 hover:scale-105"
                             priority={false}
                             loading="lazy"

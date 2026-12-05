@@ -10,7 +10,8 @@ import {
   ShieldCheckIcon,
   AcademicCapIcon,
   ClockIcon,
-  GlobeAltIcon
+  GlobeAltIcon,
+  MagnifyingGlassIcon
 } from '@heroicons/react/24/outline';
 import { DEFAULT_SERVICES_SECTION_DATA, type ServicesSectionData } from '@/lib/homepage-defaults';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
@@ -24,6 +25,7 @@ const ICONS: Record<string, any> = {
   truck: TruckIcon,
   shield: ShieldCheckIcon,
   cap: AcademicCapIcon,
+  search: MagnifyingGlassIcon,
 };
 
 function normalizeServicesData(input: any): ServicesSectionData {
@@ -65,48 +67,54 @@ export function ServicesSection({ content }: Props) {
       : base.ctaPrimary,
   };
   return (
-    <section className="home-deferred-section py-20 bg-slate-50">
+    <section className="home-deferred-section py-20 lg:py-24 bg-[var(--site-surface-alt)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="text-center mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-950 mb-4">
+        <div className="site-section-head text-center mb-14">
+          <h2 className="site-section-title mb-4">
             {locale === 'en' ? data.headerTitle : t('home.services.title')}
           </h2>
-          <p className="text-xl text-slate-600 max-w-3xl mx-auto">
+          <p className="site-section-lead max-w-3xl mx-auto">
             {locale === 'en' ? data.headerDescription : t('home.services.description')}
           </p>
         </div>
 
-        {/* Services Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-20">
-          {data.services.map((service: any) => {
+        {/* Services Grid: 3 x 2, equal-height cards */}
+        <div className="mb-20 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-8">
+          {data.services.map((service: any, serviceIndex: number) => {
             const Icon = ICONS[String(service.icon)] || CogIcon;
+            const accent = serviceIndex % 2 === 0;
             return (
               <div
                 key={service.id}
-                className="bg-white rounded-lg border border-slate-200 shadow-sm hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1 overflow-hidden group"
+                className="home-service-card site-card group flex h-full flex-col overflow-hidden"
               >
-                <div className="p-8">
-                  <div
-                    className={`${
-                      service.color || 'bg-yellow-500'
-                    } p-4 rounded-lg w-16 h-16 mb-6 flex items-center justify-center group-hover:scale-105 transition-transform duration-300`}
-                  >
-                    <Icon className="h-8 w-8 text-white" />
+                <div className="flex flex-1 flex-col p-7 lg:p-8">
+                  <div className="mb-6 flex items-center justify-between">
+                    <div
+                      className={`flex h-14 w-14 items-center justify-center rounded-xl text-white shadow-md transition-transform duration-300 group-hover:scale-105 ${
+                        accent ? 'bg-[var(--site-primary)] shadow-blue-900/20' : 'bg-orange-600 shadow-orange-900/20'
+                      }`}
+                    >
+                      <Icon className="h-7 w-7" />
+                    </div>
+                    <span className="text-3xl font-black text-slate-100 transition-colors group-hover:text-blue-100" aria-hidden="true">
+                      {String(serviceIndex + 1).padStart(2, '0')}
+                    </span>
                   </div>
 
-                  <h3 className="text-xl font-bold text-slate-950 mb-4">
+                  <h3 className="mb-3 text-xl font-bold text-slate-950">
                     {service.title}
                   </h3>
 
-                  <p className="text-slate-600 mb-6 leading-relaxed">
+                  <p className="mb-6 leading-relaxed text-slate-600">
                     {service.description}
                   </p>
 
-                  <ul className="space-y-2 mb-6">
+                  <ul className="mb-6 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                     {(service.features || []).map((feature: any, index: number) => (
-                      <li key={index} className="flex items-center text-sm text-slate-600">
-                        <div className="w-2 h-2 bg-orange-500 rounded-full mr-3 flex-shrink-0"></div>
+                      <li key={index} className="flex items-start text-sm text-slate-600">
+                        <span className="mr-2.5 mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-orange-500" />
                         {feature}
                       </li>
                     ))}
@@ -114,10 +122,10 @@ export function ServicesSection({ content }: Props) {
 
                   <Link
                     href={href(service.href || '/contact')}
-                    className="text-[var(--site-primary)] hover:text-[var(--site-primary)] font-semibold text-sm flex items-center group-hover:translate-x-2 transition-transform duration-300"
+                    className="mt-auto flex items-center border-t border-slate-100 pt-5 text-sm font-semibold text-[var(--site-primary)]"
                   >
                     {locale === 'en' ? `View ${service.title}` : `${service.title} · ${t('common.learnMore')}`}
-                    <svg className="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="ml-2 h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                     </svg>
                   </Link>
@@ -148,7 +156,7 @@ export function ServicesSection({ content }: Props) {
 
                 {/* Connector Line */}
                 {index < data.processSteps.length - 1 && (
-                  <div className="hidden lg:block absolute top-8 left-1/2 w-full h-0.5 bg-teal-100 transform translate-x-8"></div>
+                  <div className="hidden lg:block absolute top-8 left-1/2 w-full h-0.5 bg-blue-100 transform translate-x-8"></div>
                 )}
 
                 <h4 className="text-lg font-semibold text-slate-950 mb-2">

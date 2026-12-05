@@ -286,7 +286,7 @@ export default function CategoryProductsClient({
       ) : products.length > 0 ? (
         <>
           {viewMode === 'grid' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-4 mb-8">
+            <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {products.map((product) => (
                 <div key={product.id} className="site-product-card">
                   <div className="relative">
@@ -297,7 +297,7 @@ export default function CategoryProductsClient({
                         alt={`${product.name} - ${product.sku}`}
                         width={300}
                         height={300}
-                        sizes="(min-width: 1536px) 15vw, (min-width: 1280px) 20vw, (min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                        sizes="(min-width: 1280px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
                         className="h-full w-full object-contain object-center p-3 transition-transform duration-300 hover:scale-105"
                         loading="lazy"
                       />

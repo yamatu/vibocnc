@@ -21,11 +21,23 @@ export async function generateMetadata({ params }: { params: LocaleRouteParams }
     title: { absolute: title },
     description,
     alternates: { canonical, languages },
-    robots: locale === 'en' ? undefined : {
-      index: false,
-      follow: true,
-      googleBot: { index: false, follow: true },
-    },
+    robots: locale === 'en'
+      ? {
+          index: true,
+          follow: true,
+          googleBot: {
+            index: true,
+            follow: true,
+            'max-image-preview': 'large',
+            'max-snippet': -1,
+            'max-video-preview': -1,
+          },
+        }
+      : {
+          index: false,
+          follow: true,
+          googleBot: { index: false, follow: true },
+        },
     openGraph: {
       type: 'website',
       locale: getLocaleConfig(locale).hreflang.replace('-', '_'),

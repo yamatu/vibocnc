@@ -49,7 +49,11 @@ body {
     radial-gradient(circle at top left, rgba(59, 140, 246, 0.08), transparent 34rem),
     linear-gradient(180deg, #f5f8fd 0%, #ffffff 42%, #edf3fc 100%);
   max-width: 100vw;
+  /* `clip` prevents horizontal overflow without turning this wrapper into a
+     scroll container, so position: sticky (header, filter sidebars) works.
+     Browsers without `clip` support fall back to `hidden`. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .site-public ::selection {
@@ -842,3 +846,88 @@ body {
 .site-public .bg-orange-700 { background-color: var(--site-accent) !important; }
 .site-public .hover\:bg-orange-700:hover,
 .site-public .hover\:bg-orange-800:hover { background-color: var(--site-accent-strong) !important; }
+
+/* ---- Homepage hero: copy left, full (uncropped) banner right ---- */
+.home-hero-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 86% 18%, rgba(59, 140, 246, 0.3), transparent 32rem),
+    radial-gradient(circle at 8% 92%, rgba(242, 107, 29, 0.16), transparent 26rem),
+    linear-gradient(135deg, #0b1f3f 0%, #0f2f63 56%, #0b1f3f 100%);
+}
+
+.home-hero-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 50% 40%, black 30%, transparent 78%);
+}
+
+.home-hero-frame {
+  background: #0f2c57;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 0 0 8px rgba(255, 255, 255, 0.04),
+    0 40px 80px -40px rgba(0, 0, 0, 0.7);
+}
+
+/* ---- Register page ---- */
+.auth-register-page {
+  min-height: calc(100vh - 7rem);
+  background:
+    radial-gradient(circle at 10% 8%, rgba(21, 89, 200, 0.1), transparent 30rem),
+    radial-gradient(circle at 92% 90%, rgba(242, 107, 29, 0.1), transparent 28rem),
+    linear-gradient(180deg, #f5f8fd 0%, #e9f0fb 100%);
+}
+
+.auth-register-card {
+  border: 1px solid #dbe5f2;
+  background: #ffffff;
+  border-radius: 1.5rem;
+  box-shadow: 0 40px 80px -48px rgba(11, 31, 63, 0.45);
+}
+
+.auth-register-aside {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(59, 140, 246, 0.38), transparent 22rem),
+    radial-gradient(circle at 0% 100%, rgba(242, 107, 29, 0.18), transparent 18rem),
+    linear-gradient(160deg, #0b1f3f 0%, #12366f 62%, #0f46a3 100%);
+}
+
+.auth-register-aside::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: linear-gradient(180deg, black 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.auth-register-aside > * {
+  position: relative;
+}
+
+.auth-register-input {
+  height: 2.75rem;
+  padding-left: 2.5rem;
+  font-size: 0.875rem;
+}
+
+.auth-register-input[aria-invalid="true"] {
+  border-color: #f87171;
+}
+
+.auth-register-input[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18);
+}

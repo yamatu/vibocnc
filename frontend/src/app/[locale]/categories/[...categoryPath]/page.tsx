@@ -1,7 +1,8 @@
+import { isAxiosError } from 'axios';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
 import CategoryProductsClient from '@/components/categories/CategoryProductsClient';
 import CategorySidebarTree from '@/components/categories/CategorySidebarTree';
@@ -397,7 +398,8 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
   let resolved: { category: any; breadcrumb: any[] } | null = null;
   try {
     resolved = await CategoryService.getCategoryByPath(path);
-  } catch {
+  } catch (error) {
+    if (!isAxiosError(error) || error.response?.status !== 404) throw error;
     resolved = null;
   }
 
@@ -440,13 +442,25 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
   // The first page of products is rendered on the server so crawlers that do
   // not execute JavaScript still see the catalogue; the client takes over for
   // filtering and pagination using the same filters.
-  let initialPage: PaginationResponse<Product> | undefined;
-  try {
-    const listed = await ProductService.getProducts(categoryFiltersFromParams(resolved.category.id, searchParamsResolved));
-    initialPage = { ...listed, data: (listed.data || []).map((item) => toSlimListingProduct(localizeProductContent(item, locale))) };
-  } catch {
-    initialPage = undefined;
+  const listingFilters = categoryFiltersFromParams(resolved.category.id, searchParamsResolved);
+  const listed = await ProductService.getProducts(listingFilters);
+  const lastPage = Math.max(1, listed.total_pages);
+  const rawPage = searchParamsResolved.page;
+  if (listingFilters.page > lastPage || (rawPage !== undefined && String(rawPage) !== String(listingFilters.page))) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(searchParamsResolved)) {
+      const first = Array.isArray(value) ? value[0] : value;
+      if (first) query.set(key, first);
+    }
+    const page = Math.min(listingFilters.page, lastPage);
+    if (page > 1) query.set('page', String(page));
+    else query.delete('page');
+    const path = localizePublicPath(`/categories/${resolved.category.path || resolved.category.slug}`, locale);
+    redirect(`${path}${query.size ? `?${query}` : ''}`);
   }
+  const initialPage: PaginationResponse<Product> = {
+    ...listed, data: (listed.data || []).map((item) => toSlimListingProduct(localizeProductContent(item, locale))),
+  };
   const productCount =
     typeof matchedTreeNode?.product_count === 'number'
       ? matchedTreeNode.product_count
@@ -541,7 +555,7 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
           </div>
         </div>
 
-        <div className="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[256px_minmax(0,1fr)]">
             {/* Left sidebar (rendered below products on mobile so listings stay above the fold) */}
             <aside className="min-w-0 order-2 lg:order-1">
