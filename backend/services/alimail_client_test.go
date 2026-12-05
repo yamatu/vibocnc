@@ -34,3 +34,25 @@ func TestNormalizeAliMailEndpointAcceptsPublicHTTPSOrigin(t *testing.T) {
 		t.Fatalf("normalized endpoint = %q, want %q", got, "https://8.8.8.8")
 	}
 }
+
+func TestAliMailSendRetryableStatuses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		status int
+		want   bool
+	}{
+		{status: 500, want: true},
+		{status: 502, want: true},
+		{status: 503, want: true},
+		{status: 504, want: true},
+		{status: 400, want: false},
+		{status: 401, want: false},
+		{status: 429, want: false},
+	}
+	for _, test := range tests {
+		if got := isRetryableAliMailSendStatus(test.status); got != test.want {
+			t.Errorf("isRetryableAliMailSendStatus(%d) = %v, want %v", test.status, got, test.want)
+		}
+	}
+}

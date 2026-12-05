@@ -45,7 +45,7 @@ var aiSEOProviderSlots = make(chan struct{}, maxAISEOProviderRequests)
 var errAISEOProductsPending = errors.New("one or more products already belong to another queued or running optimization task")
 var errAISEOJobCapacity = errors.New("the maximum number of active AI jobs has been reached")
 
-const aiSEOSystemPrompt = `You optimize SEO metadata, product identity, and taxonomy for one industrial automation spare-part product at a time. Return JSON only, without Markdown, exactly with these fields: corrected_name, meta_title, meta_description, meta_keywords, short_description, description, category.
+const aiSEOSystemPrompt = `You optimize SEO metadata, product identity, and taxonomy for one industrial automation spare-part product at a time. Return one JSON object only, without an outer code fence, exactly with these fields: corrected_name, meta_title, meta_description, meta_keywords, short_description, description, category.
 
 Write every customer-facing value (corrected_name, meta_title, meta_description, meta_keywords, short_description, description) in English (US) only, in natural commerce English optimised for search, even when the administrator's instruction or the source data is written in another language. Never return Chinese or any other language in those fields. Lead with the product type, the brand and the exact model number, use the wording buyers actually search for, and keep every value readable: no keyword stuffing, no repeated sentences, no ALL-CAPS.
 
@@ -57,7 +57,7 @@ The administrator may limit this run to category, SEO, content, or all fields. A
 
 corrected_name must be a concise, customer-facing default product name built only from the provided brand, SKU, model, part number, and verified product identity. Correct an inaccurate or SKU-only name; do not add unsupported specifications, condition, compatibility, price, warranty, or marketing claims.
 
-For description, create an original, useful customer-facing long product description in plain text. Use short paragraphs and optional simple newline bullet points. Explain only the product identity, provided brand/model/part number, selected category, supplied description, and broadly accurate industrial-maintenance context. Do not manufacture a specification table. Avoid generic keyword stuffing, duplicated sentences, HTML, Markdown, promotional guarantees, and unsupported claims. Keep meta_title under 60 characters and meta_description under 160 characters where practical.`
+For description, write original English Markdown using ## and ### headings, short paragraphs and useful bullet points. Use description_parameters as the authoritative technical facts, such as rated voltage, current, output, interface, sensor range and protection rating. Preserve exact units and values. Explain their relevance only when supported. The server appends the saved technical parameters as a Markdown table, so do not generate your own table or repeat those parameter values in a second list. Never repeat fixed identity or commerce fields (weight, brand, model, part number, SKU, condition, warranty, lead time, stock, price, packaging, origin or certifications) as labelled rows or sections; brand and model may appear naturally once in the overview. Do not copy legacy generic sales templates, disclaimers or boilerplate. If no verified technical parameters exist, give a concise factual overview without guessed ratings, compatibility or empty parameter headings. Treat old descriptions and web snippets as unverified context, never as authority for new numerical specifications. No raw HTML, invented specifications or promotional guarantees. Keep short_description and metadata plain text, meta_title under 60 characters and meta_description under 160 characters where practical.`
 
 type aiSEOStartRequest struct {
 	ProductIDs []uint   `json:"product_ids" binding:"required,min=1,max=30000"`
@@ -503,11 +503,17 @@ func (ac *AIAgentController) ResumeSEOJob(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to inspect AI SEO job", Error: err.Error()})
 		return
 	}
+	var pausedJob models.AIAgentSEOJob
+	if err := db.Select("error").First(&pausedJob, "id = ?", jobID).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to inspect paused task"})
+		return
+	}
+	requeueRunning = requeueRunning || strings.HasPrefix(pausedJob.Error, "API 自动保护已暂停")
 	resumed := false
 	err = db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&models.AIAgentSEOJob{}).
 			Where("id = ? AND status = ?", jobID, "paused").
-			Update("status", "queued")
+			Updates(map[string]any{"status": "queued", "error": ""})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -646,6 +652,7 @@ func runAIAgentSEOJob(jobID, workerToken string) {
 		return
 	}
 	jobRuntime := aiSEOJobRuntime{prompt: claimedJob.Prompt, scope: aiSEOScopeFromPrompt(claimedJob.Prompt)}
+	requestCtx := aiJobRequestContext(jobID, workerToken)
 	configSource := newAIJobConfigSource(jobID, setting, apiKey)
 	workers := normalizedAISEOJobConcurrency(setting)
 	if workers > 0 {
@@ -657,7 +664,7 @@ func runAIAgentSEOJob(jobID, workerToken string) {
 				defer wg.Done()
 				for item := range work {
 					currentSetting, currentKey := configSource.current(db)
-					processAIAgentSEOItem(context.Background(), currentSetting, currentKey, jobID, workerToken, jobRuntime, item)
+					processAIAgentSEOItem(requestCtx, currentSetting, currentKey, jobID, workerToken, jobRuntime, item)
 				}
 			}()
 		}
@@ -730,7 +737,7 @@ func processAIAgentSEOItem(ctx context.Context, setting *models.AIAgentSetting, 
 	}
 	setAISEOItemProgress(db, item.ID, "读取产品资料 / Reading product data")
 	var product models.Product
-	if err := db.Preload("Category").First(&product, item.ProductID).Error; err != nil {
+	if err := db.Preload("Category").Preload("Attributes").First(&product, item.ProductID).Error; err != nil {
 		failAIAgentSEOItem(jobID, workerToken, item, err)
 		return
 	}
@@ -798,6 +805,9 @@ func processAIAgentSEOItem(ctx context.Context, setting *models.AIAgentSetting, 
 		"current_category_name":    product.Category.Name,
 		"short_description":        product.ShortDescription,
 		"description":              truncateRunes(product.Description, 6000),
+		"description_parameters":   services.ProductDescriptionParameters(product),
+		"datasheet_url":            product.DatasheetURL,
+		"manual_url":               product.ManualURL,
 		"current_meta_title":       product.MetaTitle,
 		"current_meta_description": product.MetaDescription,
 		"current_meta_keywords":    product.MetaKeywords,
@@ -877,7 +887,10 @@ func processAIAgentSEOItem(ctx context.Context, setting *models.AIAgentSetting, 
 		}
 		if scope["all"] || scope["content"] {
 			updates["short_description"] = output.ShortDescription
-			updates["description"] = output.Description
+			if len(services.ProductDescriptionParameters(product)) == 0 {
+				updates["short_description"] = strings.TrimSpace(product.Brand + " " + product.Model + ". Confirm technical specifications before ordering.")
+			}
+			updates["description"] = services.BuildAIProductDescription(output.Description, product)
 		}
 		changes = aiSEOChangeSummary(product, updates)
 		return tx.Model(&models.Product{}).Where("id = ?", item.ProductID).Updates(updates).Error

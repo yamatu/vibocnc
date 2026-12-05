@@ -146,3 +146,90 @@ func setAuthHeaders(req *http.Request, email, apiKey string) {
 	req.Header.Set("X-Auth-Key", apiKey)
 	req.Header.Set("Accept", "application/json")
 }
+
+type cloudflareAccessRuleResult struct {
+	ID string `json:"id"`
+}
+
+// CreateIPChallengeRule creates a temporary Cloudflare challenge rule for one IP.
+func (c *CloudflareClient) CreateIPChallengeRule(ctx context.Context, email, apiKey, zoneID, ip, mode, notes string) (string, error) {
+	email = strings.TrimSpace(email)
+	apiKey = strings.TrimSpace(apiKey)
+	zoneID = strings.TrimSpace(zoneID)
+	ip = strings.TrimSpace(ip)
+	mode = strings.TrimSpace(mode)
+	if mode == "" {
+		mode = "managed_challenge"
+	}
+	if mode != "managed_challenge" && mode != "challenge" && mode != "js_challenge" {
+		return "", errors.New("invalid Cloudflare challenge mode")
+	}
+	if email == "" || apiKey == "" || zoneID == "" || ip == "" {
+		return "", errors.New("missing email/api_key/zone_id/ip")
+	}
+	body, err := json.Marshal(map[string]any{
+		"mode": mode,
+		"configuration": map[string]string{"target": "ip", "value": ip},
+		"notes": notes,
+	})
+	if err != nil {
+		return "", err
+	}
+	endpoint := fmt.Sprintf("https://api.cloudflare.com/client/v4/zones/%s/firewall/access_rules/rules", zoneID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	setAuthHeaders(req, email, apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Success bool `json:"success"`
+		Errors  []struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
+		Result cloudflareAccessRuleResult `json:"result"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode >= 400 || !out.Success || out.Result.ID == "" {
+		message := resp.Status
+		if len(out.Errors) > 0 {
+			message = out.Errors[0].Message
+		}
+		return "", fmt.Errorf("cloudflare challenge rule failed: %s", message)
+	}
+	return out.Result.ID, nil
+}
+
+// DeleteIPChallengeRule removes a temporary Cloudflare challenge rule.
+func (c *CloudflareClient) DeleteIPChallengeRule(ctx context.Context, email, apiKey, zoneID, ruleID string) error {
+	if strings.TrimSpace(email) == "" || strings.TrimSpace(apiKey) == "" || strings.TrimSpace(zoneID) == "" || strings.TrimSpace(ruleID) == "" {
+		return errors.New("missing email/api_key/zone_id/rule_id")
+	}
+	endpoint := fmt.Sprintf("https://api.cloudflare.com/client/v4/zones/%s/firewall/access_rules/rules/%s", strings.TrimSpace(zoneID), strings.TrimSpace(ruleID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	setAuthHeaders(req, email, apiKey)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var out cloudflareAPIResponse
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode >= 400 || !out.Success {
+		message := out.errorString()
+		if message == "" {
+			message = resp.Status
+		}
+		return fmt.Errorf("cloudflare challenge rule delete failed: %s", message)
+	}
+	return nil
+}

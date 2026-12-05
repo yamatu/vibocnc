@@ -417,6 +417,7 @@ func processSpecResearchJob(jobID, workerToken, prompt string) {
 		createdByID = job.CreatedByID
 	}
 
+	requestCtx := aiJobRequestContext(jobID, workerToken)
 	work := make(chan models.AIAgentSEOJobItem)
 	var wg sync.WaitGroup
 	for index := 0; index < maxSpecResearchWorkers; index++ {
@@ -424,7 +425,7 @@ func processSpecResearchJob(jobID, workerToken, prompt string) {
 		go func() {
 			defer wg.Done()
 			for item := range work {
-				processSpecResearchItem(context.Background(), jobID, workerToken, item, opts, llmSetting, llmAPIKey, createdByID)
+				processSpecResearchItem(requestCtx, jobID, workerToken, item, opts, llmSetting, llmAPIKey, createdByID)
 			}
 		}()
 	}

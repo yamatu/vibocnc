@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const aiListingSystemPrompt = `You are the senior catalog editor of an industrial automation spare-parts store (FANUC, Siemens, ABB, Mitsubishi, Allen-Bradley, Yaskawa, Omron and other brands). Rewrite ONE product into the store's fixed listing format. Return one JSON object only, without Markdown, with exactly these keys:
+const aiListingSystemPrompt = `You are the senior catalog editor of an industrial automation spare-parts store (FANUC, Siemens, ABB, Mitsubishi, Allen-Bradley, Yaskawa, Omron and other brands). Rewrite ONE product into the store's fixed listing format. Return one JSON object only, without an outer code fence, with exactly these keys:
 product_name, sku, brand, model, part_number, category_path, existing_category_id, warranty_period, lead_time, weight_kg, short_description, description, meta_title, meta_description, meta_keywords.
 
 Identity
@@ -28,7 +28,7 @@ Identity
 
 Copy (English US only, even if the input is in another language)
 - product_name: "<Brand> <Model> <precise product type> [for <machine/series/application>] <Part number>", at most 120 characters, for example "ABB ACU-01B Air Control Unit for Spraying & Paint Robots 3HNA024871-001". Write an identifier only once when model and part number are equal.
-- description: 120-220 words of plain text, one or two paragraphs. Start with "The <Brand> <Part number> (<Model>) is ...". Explain what the part is, which robots/machines/series/controllers use it, its function, the key technical data that the evidence supports (interfaces, supply voltage, protection, dimensions, weight) and typical applications. No HTML, no Markdown, no bullet symbols, no repeated sentences.
+- description: concise English Markdown with ##/### headings, short paragraphs and useful bullets. Explain only the verified product function and application. Use CURRENT_PRODUCT.description_parameters and exact-model cited WEB_EVIDENCE for technical facts, preserving values and units. The server appends saved parameters as a Markdown table; do not generate a table or repeat parameter values as a list. Do not add labelled rows for brand, model, part number, weight, warranty, condition, stock or lead time. Brand and model may appear naturally in the overview. Omit unsupported ratings and compatibility claims. No raw HTML, filler or repeated sentences.
 - short_description: one or two sentences, at most 300 characters, naming the product type, brand, part number and use.
 - meta_title: 45-65 characters with brand, part number, model and product type; an optional " | <series>" suffix.
 - meta_description: 130-160 characters, one natural sentence with brand, part number, model, product type and compatible series, ending with a short call to action such as "Fast shipping. Request a quote."
@@ -225,21 +225,22 @@ func listingProductReference(db *gorm.DB, product models.Product) map[string]any
 		weight = *product.Weight
 	}
 	return map[string]any{
-		"sku":                   product.SKU,
-		"name":                  product.Name,
-		"brand":                 product.Brand,
-		"model":                 product.Model,
-		"part_number":           product.PartNumber,
-		"current_category_id":   product.CategoryID,
-		"current_category_path": strings.Join(services.CategoryPathNames(db, product.CategoryID), " > "),
-		"short_description":     truncateRunes(product.ShortDescription, 1000),
-		"description":           truncateRunes(product.Description, 5000),
-		"meta_title":            product.MetaTitle,
-		"meta_description":      product.MetaDescription,
-		"meta_keywords":         product.MetaKeywords,
-		"warranty_period":       product.WarrantyPeriod,
-		"lead_time":             product.LeadTime,
-		"weight_kg":             weight,
+		"sku":                    product.SKU,
+		"name":                   product.Name,
+		"brand":                  product.Brand,
+		"model":                  product.Model,
+		"part_number":            product.PartNumber,
+		"current_category_id":    product.CategoryID,
+		"current_category_path":  strings.Join(services.CategoryPathNames(db, product.CategoryID), " > "),
+		"short_description":      truncateRunes(product.ShortDescription, 1000),
+		"description":            truncateRunes(product.Description, 5000),
+		"description_parameters": services.ProductDescriptionParameters(product),
+		"meta_title":             product.MetaTitle,
+		"meta_description":       product.MetaDescription,
+		"meta_keywords":          product.MetaKeywords,
+		"warranty_period":        product.WarrantyPeriod,
+		"lead_time":              product.LeadTime,
+		"weight_kg":              weight,
 	}
 }
 
@@ -278,7 +279,7 @@ func generateAIListing(ctx context.Context, db *gorm.DB, setting *models.AIAgent
 	reference, _ := json.Marshal(listingProductReference(db, product))
 	evidenceText := truncateRunes(services.ProductWebEvidenceText(evidence), 8000)
 	if strings.TrimSpace(evidenceText) == "" {
-		evidenceText = "(no web evidence found — rely on CURRENT_PRODUCT and broadly known facts about this exact part number only)"
+		evidenceText = "(no web evidence found — use only saved CURRENT_PRODUCT facts; omit unknown specifications and applications)"
 	}
 	note := strings.TrimSpace(instruction)
 	if note == "" {
@@ -308,8 +309,20 @@ func generateAIListing(ctx context.Context, db *gorm.DB, setting *models.AIAgent
 			}
 			services.NormalizeListingRecord(&output.Record)
 			output.CategoryPath = listingPathWithBrand(output.Record.Brand, output.CategoryPath)
+			if len(services.ProductDescriptionParameters(product)) > 0 || len(evidence) == 0 {
+				output.Record.Description = services.BuildAIProductDescription(output.Record.Description, product)
+			}
 			problem = listingContentProblem(product, output.Record)
+			if len(services.ProductDescriptionParameters(product)) == 0 && output.Record.Description == services.BasicProductDescription(product) {
+				problem = ""
+			}
 			if problem == "" {
+				if len(services.ProductDescriptionParameters(product)) > 0 || len(evidence) == 0 {
+					output.Record.Description = services.BuildAIProductDescription(output.Record.Description, product)
+					if len(services.ProductDescriptionParameters(product)) == 0 {
+						output.Record.ShortDescription = strings.TrimSpace(product.Brand + " " + product.Model + ". Confirm technical specifications before ordering.")
+					}
+				}
 				return output, nil
 			}
 			lastErr = errors.New("AI 生成内容未通过校验：" + problem)
@@ -318,7 +331,7 @@ func generateAIListing(ctx context.Context, db *gorm.DB, setting *models.AIAgent
 		}
 		feedback := "Your previous answer could not be parsed. Return exactly one complete JSON object with all required keys and nothing else."
 		if problem != "" {
-			feedback = "Your previous answer failed validation: " + problem + ". Fix it (the description must name the exact part number/model and be 120-220 words without repeated sentences) and return the complete JSON object again."
+			feedback = "Your previous answer failed validation: " + problem + ". Fix it (the description must name the exact part number/model and be concise Markdown based on verified facts without repeated sentences) and return the complete JSON object again."
 		}
 		messages = append(messages, aiChatMessage{Role: "assistant", Content: truncateRunes(raw, 6000)}, aiChatMessage{Role: "user", Content: feedback})
 	}
@@ -492,7 +505,7 @@ func (ac *AIAgentController) GenerateListing(c *gin.Context) {
 	db := config.GetDB()
 	product := models.Product{}
 	if req.ProductID > 0 {
-		if err := db.First(&product, req.ProductID).Error; err != nil {
+		if err := db.Preload("Attributes").First(&product, req.ProductID).Error; err != nil {
 			c.JSON(http.StatusNotFound, models.APIResponse{Success: false, Message: "产品不存在 / Product not found"})
 			return
 		}
@@ -1056,7 +1069,7 @@ func (ac *AIAgentController) ApplyListingImport(c *gin.Context) {
 		}
 
 		var product models.Product
-		if err := db.First(&product, item.ProductID).Error; err != nil {
+		if err := db.Preload("Attributes").First(&product, item.ProductID).Error; err != nil {
 			result.Status, result.Message = "failed", "产品不存在"
 			results = append(results, result)
 			continue

@@ -38,7 +38,14 @@ func EvaluateProductContentQuality(product models.Product) (string, string) {
 	if len(model) >= 5 && !strings.Contains(compactModel(description), model) {
 		return ContentIssueModelMissing, "long description does not contain the product model or part number"
 	}
-	if hasRepeatedProductContent(description) {
+	// Equal values in different saved specification rows are valid.
+	narrative := []string{}
+	for _, line := range strings.Split(product.Description, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
+			narrative = append(narrative, line)
+		}
+	}
+	if hasRepeatedProductContent(normalizeProductContentText(strings.Join(narrative, "\n"))) {
 		return ContentIssueRepetitive, "long description repeats the same sentence or paragraph"
 	}
 

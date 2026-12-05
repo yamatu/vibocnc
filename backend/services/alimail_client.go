@@ -92,9 +92,7 @@ type aliMailCreateMessageResponse struct {
 	Request string                 `json:"requestId"`
 }
 
-type aliMailSendMessageRequest struct {
-	SaveToSentItems bool `json:"saveToSentItems"`
-}
+const aliMailSendRetryLimit = 2
 
 func NewAliMailClient(endpoint, clientID, clientSecret string) (*AliMailClient, error) {
 	normalizedEndpoint, err := normalizeAliMailEndpoint(endpoint)
@@ -231,28 +229,51 @@ func (c *AliMailClient) SendDraft(ctx context.Context, accountEmail, messageID s
 	}
 
 	path := fmt.Sprintf("%s/v2/users/%s/messages/%s/send", c.Endpoint, url.PathEscape(strings.TrimSpace(accountEmail)), url.PathEscape(strings.TrimSpace(messageID)))
-	raw, err := json.Marshal(aliMailSendMessageRequest{SaveToSentItems: true})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(raw))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	for attempt := 0; attempt <= aliMailSendRetryLimit; attempt++ {
+		// The send action has no request parameters. Sending the legacy
+		// saveToSentItems body makes AliMail return a generic HTTP 500.
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, http.NoBody)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/json")
 
-	body, status, err := c.do(req)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
+		body, status, err := c.do(req)
+		if err != nil {
+			return err
+		}
+		if status >= 200 && status < 300 {
+			return nil
+		}
+
 		var out aliMailMessageResponse
 		_ = json.Unmarshal(body, &out)
-		return fmt.Errorf("alimail send draft failed: status=%d code=%s message=%s", status, out.Code, firstNonEmpty(out.Message, string(body)))
+		if isRetryableAliMailSendStatus(status) && attempt < aliMailSendRetryLimit {
+			if err := waitAliMailRetry(ctx, attempt); err != nil {
+				return err
+			}
+			continue
+		}
+		return fmt.Errorf("alimail send draft failed: status=%d code=%s message=%s request_id=%s", status, out.Code, firstNonEmpty(out.Message, string(body)), out.Request)
 	}
-	return nil
+	return errors.New("alimail send draft failed: retry limit exceeded")
+}
+
+func isRetryableAliMailSendStatus(status int) bool {
+	return status == http.StatusInternalServerError || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+func waitAliMailRetry(ctx context.Context, attempt int) error {
+	delay := time.Duration(attempt+1) * 500 * time.Millisecond
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (c *AliMailClient) ListMessages(ctx context.Context, accountEmail, folderID, cursor string, size int) (map[string]interface{}, error) {
@@ -479,7 +500,10 @@ func sendAliMailEmail(s *models.EmailSetting, opts EmailSendOptions) error {
 	if err != nil {
 		return err
 	}
-	return client.SendDraft(ctx, accountEmail, draftID)
+	if err := client.SendDraft(ctx, accountEmail, draftID); err != nil {
+		return fmt.Errorf("alimail draft %s: %w", draftID, err)
+	}
+	return nil
 }
 
 func buildAliMailMessageID(fromEmail string) string {

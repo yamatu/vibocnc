@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,12 @@ type refundOrderRequest struct {
 // RefundOrder creates a real PayPal capture refund. Omitting amount refunds the
 // full remaining balance; a smaller amount creates a partial refund.
 func (oc *OrderController) RefundOrder(c *gin.Context) {
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid order ID"})
+		return
+	}
+
 	var req refundOrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid refund request", Error: err.Error()})
@@ -50,7 +57,7 @@ func (oc *OrderController) RefundOrder(c *gin.Context) {
 	var refund models.Refund
 	var order models.Order
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").First(&order, c.Param("id")).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").First(&order, "id = ?", orderID).Error; err != nil {
 			return err
 		}
 		if !strings.EqualFold(order.PaymentMethod, "paypal") {

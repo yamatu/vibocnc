@@ -54,9 +54,7 @@ func EvaluateListingQuality(product models.Product) []ListingQualityIssue {
 		add("name_identifier_missing", "产品名称不含型号/零件号")
 	}
 
-	if issue, detail := EvaluateProductContentQuality(product); issue != "" {
-		add(issue, detail)
-	}
+	issues = append(issues, EvaluateProductDescriptionReadiness(product)...)
 
 	seoProduct := product
 	seoProduct.IsActive = true

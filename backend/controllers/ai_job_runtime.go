@@ -1,6 +1,9 @@
 package controllers
 
 import (
+	"context"
+
+	"fanuc-backend/services"
 	"sync"
 	"time"
 
@@ -103,4 +106,21 @@ func forEachJobProductBatch(db *gorm.DB, jobID, status string, fn func([]uint)) 
 		afterID = rows[len(rows)-1].ID
 		fn(ids)
 	}
+}
+
+// API errors are handled per product. Jobs continue until manually paused.
+func aiJobRequestContext(jobID, workerToken string) context.Context {
+	return context.Background()
+}
+
+func requeueAPIProtectedListingItem(ctx context.Context, db *gorm.DB, jobID, workerToken string, itemID uint) bool {
+	reason := services.AIRequestPauseReason(ctx)
+	if reason == "" {
+		return false
+	}
+	db.Model(&models.AIAgentSEOJobItem{}).
+		Where("id = ? AND status = ?", itemID, "running").
+		Where("EXISTS (SELECT 1 FROM ai_agent_seo_jobs WHERE id = ? AND worker_token = ? AND status = ?)", jobID, workerToken, "paused").
+		Updates(map[string]any{"status": "queued", "error": reason})
+	return true
 }

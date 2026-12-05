@@ -106,7 +106,7 @@ func CORSMiddleware() gin.HandlerFunc {
 
 	originList := mergeUniqueOrigins(splitAndTrimCSV(origins), extensionOrigins)
 	methodList := splitAndTrimCSV(methods)
-	headerList := splitAndTrimCSV(headers)
+	headerList := append(splitAndTrimCSV(headers), "Idempotency-Key")
 
 	// For local development, be forgiving about origins to prevent confusing 403s in the browser.
 	// This still keeps production restricted via explicit CORS_ORIGINS / CORS_EXTENSION_ORIGINS.

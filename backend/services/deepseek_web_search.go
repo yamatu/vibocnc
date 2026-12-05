@@ -196,7 +196,7 @@ func requestDeepSeekSearch(ctx context.Context, apiKey string, request deepSeekS
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := deepSeekSearchClient().Do(req)
+	resp, err := GuardAIRequestClient(ctx, deepSeekSearchClient()).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("DeepSeek search request failed: %w", err)
 	}

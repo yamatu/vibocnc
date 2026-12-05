@@ -777,6 +777,8 @@ func SetupRoutes(r *gin.Engine) {
 			publicOrders.POST("", middleware.IPRateLimit("order_create", 20, time.Hour), orderController.CreateOrder)
 			publicOrders.POST("/:id/paypal/create", middleware.IPRateLimit("paypal_create", 40, time.Hour), payPalPaymentController.CreatePayPalOrder)
 			publicOrders.POST("/:id/paypal/capture", middleware.IPRateLimit("paypal_capture", 60, time.Hour), payPalPaymentController.CapturePayPalOrder)
+			publicOrders.POST("/track/:orderNumber/access", middleware.LoginRateLimitMiddleware(), orderController.VerifyOrderAccess)
+			publicOrders.POST("/track/:orderNumber/code", middleware.LoginRateLimitMiddleware(), orderController.SendOrderAccessCode)
 			publicOrders.GET("/track/:orderNumber", middleware.IPRateLimit("order_track", 60, time.Hour), orderController.GetOrderByNumber) // Order tracking endpoint
 		}
 

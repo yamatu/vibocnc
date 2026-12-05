@@ -31,6 +31,13 @@ type CloudflareCacheSetting struct {
 	// If false, we will purge a small set of important URLs only.
 	PurgeEverything bool `json:"purge_everything" gorm:"default:false"`
 
+	CrawlerDefenseEnabled       bool   `json:"crawler_defense_enabled" gorm:"default:false"`
+	CrawlerRateLimitPerMinute   int    `json:"crawler_rate_limit_per_minute" gorm:"default:30"`
+	CrawlerChallengeEnabled     bool   `json:"crawler_challenge_enabled" gorm:"default:true"`
+	CrawlerChallengeDurationMin int    `json:"crawler_challenge_duration_minutes" gorm:"default:60"`
+	CrawlerChallengeMode        string `json:"crawler_challenge_mode" gorm:"size:32;default:managed_challenge"`
+	AllowKnownCrawlers          bool   `json:"allow_known_crawlers" gorm:"default:true"`
+
 	LastPurgeAt *time.Time `json:"last_purge_at"`
 
 	CreatedAt time.Time `json:"created_at"`
@@ -51,6 +58,12 @@ type CloudflareCacheSettingResponse struct {
 	AutoClearRedisOnMutation bool `json:"auto_clear_redis_on_mutation"`
 	AutoPurgeIntervalMinutes int  `json:"auto_purge_interval_minutes"`
 	PurgeEverything          bool `json:"purge_everything"`
+	CrawlerDefenseEnabled       bool   `json:"crawler_defense_enabled"`
+	CrawlerRateLimitPerMinute   int    `json:"crawler_rate_limit_per_minute"`
+	CrawlerChallengeEnabled     bool   `json:"crawler_challenge_enabled"`
+	CrawlerChallengeDurationMin int    `json:"crawler_challenge_duration_minutes"`
+	CrawlerChallengeMode        string `json:"crawler_challenge_mode"`
+	AllowKnownCrawlers          bool   `json:"allow_known_crawlers"`
 
 	LastPurgeAt *time.Time `json:"last_purge_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -67,7 +80,13 @@ func (s *CloudflareCacheSetting) ToResponse() CloudflareCacheSettingResponse {
 		AutoPurgeOnMutation:      s.AutoPurgeOnMutation,
 		AutoClearRedisOnMutation: s.AutoClearRedisOnMutation,
 		AutoPurgeIntervalMinutes: s.AutoPurgeIntervalMinutes,
-		PurgeEverything:          s.PurgeEverything,
+		PurgeEverything:             s.PurgeEverything,
+		CrawlerDefenseEnabled:       s.CrawlerDefenseEnabled,
+		CrawlerRateLimitPerMinute:   s.CrawlerRateLimitPerMinute,
+		CrawlerChallengeEnabled:     s.CrawlerChallengeEnabled,
+		CrawlerChallengeDurationMin: s.CrawlerChallengeDurationMin,
+		CrawlerChallengeMode:        s.CrawlerChallengeMode,
+		AllowKnownCrawlers:           s.AllowKnownCrawlers,
 		LastPurgeAt:              s.LastPurgeAt,
 		UpdatedAt:                s.UpdatedAt,
 		CreatedAt:                s.CreatedAt,

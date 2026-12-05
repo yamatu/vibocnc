@@ -38,17 +38,29 @@ const maxWebhookBodyBytes = 1 << 20 // 1 MiB
 // CreatePayPalOrder creates (or reuses) a PayPal order for an internal order.
 // POST /api/v1/orders/:id/paypal/create
 func (pc *PayPalPaymentController) CreatePayPalOrder(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	db := config.GetDB()
 	if db == nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database not initialized"})
 		return
 	}
 
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid order ID"})
+		return
+	}
+
 	var order models.Order
-	if err := db.First(&order, c.Param("id")).Error; err != nil {
+	if err := db.First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{Success: false, Message: "Order not found"})
 		return
 	}
+	if !canAccessOrder(c, order) {
+		c.JSON(http.StatusForbidden, models.APIResponse{Success: false, Message: "Order access verification required"})
+		return
+	}
+
 	if strings.EqualFold(order.PaymentStatus, "paid") {
 		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Order is already paid"})
 		return
@@ -139,6 +151,7 @@ type capturePayPalRequest struct {
 // against the stored order before any state changes.
 // POST /api/v1/orders/:id/paypal/capture
 func (pc *PayPalPaymentController) CapturePayPalOrder(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	db := config.GetDB()
 	if db == nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database not initialized"})
@@ -152,9 +165,20 @@ func (pc *PayPalPaymentController) CapturePayPalOrder(c *gin.Context) {
 	}
 	req.PayPalOrderID = strings.TrimSpace(req.PayPalOrderID)
 
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid order ID"})
+		return
+	}
+
 	var order models.Order
-	if err := db.First(&order, c.Param("id")).Error; err != nil {
+	if err := db.First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{Success: false, Message: "Order not found"})
+		return
+	}
+
+	if !canAccessOrder(c, order) {
+		c.JSON(http.StatusForbidden, models.APIResponse{Success: false, Message: "Order access verification required"})
 		return
 	}
 
@@ -195,7 +219,7 @@ func (pc *PayPalPaymentController) CapturePayPalOrder(c *gin.Context) {
 
 	if err := finalizePaidOrder(db, order.ID, details); err != nil {
 		log.Printf("paypal finalize failed for %s: %v", order.OrderNumber, err)
-		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to record payment"})
+		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Payment captured but order confirmation requires support. Please do not pay again."})
 		return
 	}
 
@@ -378,17 +402,24 @@ func finalizePaidOrder(db *gorm.DB, orderID uint, details *services.PayPalOrderD
 			PayerEmail:    details.PayerEmail,
 			PaymentData:   truncateForDB(details.RawJSON, 60000),
 		}
-		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "transaction_id"}},
-			DoNothing: true,
-		}).Create(&transaction).Error; err != nil {
+		if order.Status == "cancelled" {
+			return errors.New("order cancelled")
+		}
+		if err := tx.Create(&transaction).Error; err != nil {
 			return fmt.Errorf("create payment transaction: %w", err)
 		}
 
 		for _, item := range order.Items {
-			if err := tx.Model(&models.Product{}).Where("id = ?", item.ProductID).
-				UpdateColumn("stock_quantity", gorm.Expr("GREATEST(stock_quantity - ?, 0)", item.Quantity)).Error; err != nil {
-				return fmt.Errorf("update stock: %w", err)
+			if item.Quantity < 1 {
+				return errors.New("invalid order quantity")
+			}
+			result := tx.Model(&models.Product{}).Where("id = ? AND stock_quantity >= ?", item.ProductID, item.Quantity).
+				UpdateColumn("stock_quantity", gorm.Expr("stock_quantity - ?", item.Quantity))
+			if result.Error != nil {
+				return fmt.Errorf("update stock: %w", result.Error)
+			}
+			if result.RowsAffected != 1 {
+				return errors.New("insufficient stock, payment requires reconciliation")
 			}
 		}
 

@@ -521,7 +521,7 @@ func aiToolRunGetProduct(db *gorm.DB, rawArguments string) (any, error) {
 		return nil, errors.New("provide product_id or identifier")
 	}
 	var product models.Product
-	if err := query.First(&product).Error; err != nil {
+	if err := query.Preload("Attributes").First(&product).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return map[string]any{"found": false}, nil
 		}
@@ -550,10 +550,13 @@ func aiToolRunGetProduct(db *gorm.DB, rawArguments string) (any, error) {
 		"is_active": product.IsActive, "ai_seo_status": product.AISEOStatus,
 		"category_id": product.CategoryID, "category_path": paths[product.CategoryID],
 		"meta_title": product.MetaTitle, "meta_description": product.MetaDescription,
-		"meta_keywords":         product.MetaKeywords,
-		"short_description":     truncateRunes(product.ShortDescription, 1200),
-		"description":           truncateRunes(product.Description, 2000),
-		"translation_languages": languageCodes,
+		"meta_keywords":          product.MetaKeywords,
+		"short_description":      truncateRunes(product.ShortDescription, 1200),
+		"description":            truncateRunes(product.Description, 6000),
+		"description_parameters": services.ProductDescriptionParameters(product),
+		"datasheet_url":          product.DatasheetURL,
+		"manual_url":             product.ManualURL,
+		"translation_languages":  languageCodes,
 	}}, nil
 }
 

@@ -357,8 +357,14 @@ type adminUpdateReviewRequest struct {
 // Admin: PUT /api/v1/admin/reviews/:id
 func (rc *ReviewController) AdminUpdateReview(c *gin.Context) {
 	db := config.GetDB()
+	reviewID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid review ID"})
+		return
+	}
+
 	var review models.ProductReview
-	if err := db.First(&review, c.Param("id")).Error; err != nil {
+	if err := db.First(&review, "id = ?", reviewID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{Success: false, Message: "Review not found"})
 		return
 	}
@@ -444,8 +450,14 @@ func (rc *ReviewController) AdminBulkStatus(c *gin.Context) {
 // Admin: DELETE /api/v1/admin/reviews/:id
 func (rc *ReviewController) AdminDeleteReview(c *gin.Context) {
 	db := config.GetDB()
+	reviewID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid review ID"})
+		return
+	}
+
 	var review models.ProductReview
-	if err := db.First(&review, c.Param("id")).Error; err != nil {
+	if err := db.First(&review, "id = ?", reviewID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{Success: false, Message: "Review not found"})
 		return
 	}

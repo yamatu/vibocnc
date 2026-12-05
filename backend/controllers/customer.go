@@ -499,11 +499,19 @@ func (cc *CustomerController) GetAllCustomers(c *gin.Context) {
 
 // GetCustomerByID returns a specific customer (admin only)
 func (cc *CustomerController) GetCustomerByID(c *gin.Context) {
-	customerID := c.Param("id")
+	customerID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{
+			Success: false,
+			Message: "Invalid customer ID",
+			Error:   "invalid_id",
+		})
+		return
+	}
 
 	db := config.GetDB()
 	var customer models.Customer
-	if err := db.First(&customer, customerID).Error; err != nil {
+	if err := db.First(&customer, "id = ?", customerID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{
 			Success: false,
 			Message: "Customer not found",
@@ -522,7 +530,15 @@ func (cc *CustomerController) GetCustomerByID(c *gin.Context) {
 
 // UpdateCustomerStatus updates a customer's active status (admin only)
 func (cc *CustomerController) UpdateCustomerStatus(c *gin.Context) {
-	customerID := c.Param("id")
+	customerID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{
+			Success: false,
+			Message: "Invalid customer ID",
+			Error:   "invalid_id",
+		})
+		return
+	}
 
 	var req struct {
 		IsActive bool `json:"is_active"`
@@ -539,7 +555,7 @@ func (cc *CustomerController) UpdateCustomerStatus(c *gin.Context) {
 
 	db := config.GetDB()
 	var customer models.Customer
-	if err := db.First(&customer, customerID).Error; err != nil {
+	if err := db.First(&customer, "id = ?", customerID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{
 			Success: false,
 			Message: "Customer not found",
@@ -567,11 +583,19 @@ func (cc *CustomerController) UpdateCustomerStatus(c *gin.Context) {
 
 // DeleteCustomer deletes a customer (admin only)
 func (cc *CustomerController) DeleteCustomer(c *gin.Context) {
-	customerID := c.Param("id")
+	customerID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, models.APIResponse{
+			Success: false,
+			Message: "Invalid customer ID",
+			Error:   "invalid_id",
+		})
+		return
+	}
 
 	db := config.GetDB()
 	var customer models.Customer
-	if err := db.First(&customer, customerID).Error; err != nil {
+	if err := db.First(&customer, "id = ?", customerID).Error; err != nil {
 		c.JSON(http.StatusNotFound, models.APIResponse{
 			Success: false,
 			Message: "Customer not found",

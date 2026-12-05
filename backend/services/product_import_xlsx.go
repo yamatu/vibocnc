@@ -1087,6 +1087,19 @@ func getCol(cols []string, idx int) string {
 	return cols[idx]
 }
 
+// preferImportSKUMatch returns the row whose SKU matches the earliest candidate
+// (callers pass the exact spelling first, then brand-prefixed aliases).
+func preferImportSKUMatch(matches []models.Product, candidates []string) models.Product {
+	for _, want := range candidates {
+		for i := range matches {
+			if matches[i].SKU == want {
+				return matches[i]
+			}
+		}
+	}
+	return matches[0]
+}
+
 func findProductByModelOrSKU(db *gorm.DB, model string) (models.Product, bool, error) {
 	var product models.Product
 	if db == nil {
@@ -1119,10 +1132,22 @@ func findProductByModelOrSKU(db *gorm.DB, model string) (models.Product, bool, e
 		add(brand + " " + normalized)
 	}
 
-	if err := db.Model(&models.Product{}).Where("sku IN ?", candidates).Order(gorm.Expr("FIELD(sku, ?) DESC, updated_at DESC", candidates)).First(&product).Error; err == nil {
-		return product, true, nil
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return product, false, err
+	// A slice cannot be interpolated into Order(gorm.Expr(...)): GORM inlines the
+	// argument as raw SQL, so FIELD(sku, ?) used to emit the whole slice verbatim
+	// and abort with "Unknown column ...". FIELD() is MySQL-only as well. Select
+	// the candidates with a bound IN list and resolve the priority in Go.
+	if len(candidates) > 0 {
+		var skuMatches []models.Product
+		if err := db.Model(&models.Product{}).
+			Where("sku IN ?", candidates).
+			Order("updated_at DESC").
+			Limit(len(candidates) * 2).
+			Find(&skuMatches).Error; err != nil {
+			return product, false, err
+		}
+		if len(skuMatches) > 0 {
+			return preferImportSKUMatch(skuMatches, candidates), true, nil
+		}
 	}
 
 	if err := db.Model(&models.Product{}).Where("model = ? OR part_number = ?", normalized, normalized).Order("updated_at DESC").First(&product).Error; err == nil {

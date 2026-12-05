@@ -18,6 +18,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type OrderController struct{}
@@ -69,12 +70,22 @@ func (oc *OrderController) CreateOrder(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "private, no-store")
+	quantities := make(map[uint]int)
+	for _, item := range req.Items {
+		if item.Quantity < 1 || item.Quantity > 1000000 || quantities[item.ProductID] > 1000000-item.Quantity {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Invalid product quantity"})
+			return
+		}
+		quantities[item.ProductID] += item.Quantity
+	}
 	// Calculate total amount and validate products
 	var subtotalAmount float64
 	var orderItems []models.OrderItem
 	var totalWeightKg float64
 
-	for _, item := range req.Items {
+	for productID, quantity := range quantities {
+		item := models.OrderItem{ProductID: productID, Quantity: quantity}
 		var product models.Product
 		if err := config.DB.First(&product, item.ProductID).Error; err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{
@@ -84,6 +95,10 @@ func (oc *OrderController) CreateOrder(c *gin.Context) {
 			return
 		}
 
+		if !product.IsActive {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Product is unavailable"})
+			return
+		}
 		// Check stock
 		if product.StockQuantity < item.Quantity {
 			c.JSON(http.StatusBadRequest, gin.H{
@@ -278,6 +293,10 @@ func (oc *OrderController) CreateOrder(c *gin.Context) {
 	// Load order with items, products, and coupon
 	config.DB.Preload("Items.Product").Preload("User").Preload("Coupon").First(&order, order.ID)
 
+	if err := setOrderAccessCookie(c, order); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Failed to establish order access"})
+		return
+	}
 	// Admin notification: order created (best-effort, async)
 	siteURL := os.Getenv("SITE_URL")
 	if siteURL == "" {
@@ -370,11 +389,18 @@ func (oc *OrderController) GetOrders(c *gin.Context) {
 
 // GetOrder gets a single order
 func (oc *OrderController) GetOrder(c *gin.Context) {
-	orderID := c.Param("id")
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid order ID",
+		})
+		return
+	}
 
 	var order models.Order
 	if err := config.DB.Preload("Items.Product").Preload("Refunds").Preload("User").
-		First(&order, orderID).Error; err != nil {
+		First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"success": false,
 			"message": "Order not found",
@@ -391,7 +417,14 @@ func (oc *OrderController) GetOrder(c *gin.Context) {
 
 // UpdateOrderStatus updates order status (admin only)
 func (oc *OrderController) UpdateOrderStatus(c *gin.Context) {
-	orderID := c.Param("id")
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid order ID",
+		})
+		return
+	}
 
 	var req struct {
 		Status string `json:"status" binding:"required"`
@@ -426,7 +459,7 @@ func (oc *OrderController) UpdateOrderStatus(c *gin.Context) {
 	}
 
 	var order models.Order
-	if err := config.DB.First(&order, orderID).Error; err != nil {
+	if err := config.DB.First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"success": false,
 			"message": "Order not found",
@@ -461,6 +494,7 @@ func (oc *OrderController) UpdateOrderStatus(c *gin.Context) {
 // The response is limited to the fields the public tracking page needs so it
 // cannot leak internal/admin data or product cost prices.
 func (oc *OrderController) GetOrderByNumber(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	orderNumber := strings.TrimSpace(c.Param("orderNumber"))
 
 	if orderNumber == "" {
@@ -484,6 +518,11 @@ func (oc *OrderController) GetOrderByNumber(c *gin.Context) {
 			"success": false,
 			"message": "Order not found",
 		})
+		return
+	}
+
+	if !canAccessOrder(c, order) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Order access verification required"})
 		return
 	}
 
@@ -530,10 +569,17 @@ func generateOrderNumber() (string, error) {
 
 // DeleteOrder deletes an order (admin only)
 func (oc *OrderController) DeleteOrder(c *gin.Context) {
-	orderID := c.Param("id")
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid order ID",
+		})
+		return
+	}
 
 	var order models.Order
-	if err := config.DB.Preload("Items").Preload("Refunds").First(&order, orderID).Error; err != nil {
+	if err := config.DB.Preload("Items").Preload("Refunds").First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"success": false,
 			"message": "Order not found",
@@ -557,32 +603,35 @@ func (oc *OrderController) DeleteOrder(c *gin.Context) {
 		return
 	}
 
-	// If order was paid, restore product stock before deletion
-	if order.PaymentStatus == "paid" {
-		for _, item := range order.Items {
-			config.DB.Model(&models.Product{}).Where("id = ?", item.ProductID).
-				UpdateColumn("stock_quantity", config.DB.Raw("stock_quantity + ?", item.Quantity))
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		var locked models.Order
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").Preload("Refunds").First(&locked, order.ID).Error; err != nil {
+			return err
 		}
-	}
-
-	// Delete order items first
-	if err := config.DB.Where("order_id = ?", order.ID).Delete(&models.OrderItem{}).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to delete order items",
-		})
-		return
-	}
-
-	// Delete payment transactions
-	config.DB.Where("order_id = ?", order.ID).Delete(&models.PaymentTransaction{})
-
-	// Delete the order
-	if err := config.DB.Delete(&order).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Failed to delete order",
-		})
+		if len(locked.Refunds) > 0 || (locked.Status != "pending" && locked.Status != "cancelled") {
+			return errors.New("order cannot be deleted")
+		}
+		if locked.PaymentStatus == "paid" {
+			for _, item := range locked.Items {
+				result := tx.Model(&models.Product{}).Where("id = ?", item.ProductID).UpdateColumn("stock_quantity", gorm.Expr("stock_quantity + ?", item.Quantity))
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return errors.New("product missing during stock restoration")
+				}
+			}
+		}
+		if err := tx.Where("order_id = ?", locked.ID).Delete(&models.OrderItem{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("order_id = ?", locked.ID).Delete(&models.PaymentTransaction{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&locked).Error
+	})
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "Unable to delete order"})
 		return
 	}
 
@@ -594,7 +643,14 @@ func (oc *OrderController) DeleteOrder(c *gin.Context) {
 
 // UpdateOrder updates an order (admin only)
 func (oc *OrderController) UpdateOrder(c *gin.Context) {
-	orderID := c.Param("id")
+	orderID, parseErr := strconv.ParseUint(c.Param("id"), 10, 32)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid order ID",
+		})
+		return
+	}
 
 	var req struct {
 		CustomerEmail   string `json:"customer_email"`
@@ -620,7 +676,7 @@ func (oc *OrderController) UpdateOrder(c *gin.Context) {
 	}
 
 	var order models.Order
-	if err := config.DB.First(&order, orderID).Error; err != nil {
+	if err := config.DB.First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"success": false,
 			"message": "Order not found",

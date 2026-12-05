@@ -431,6 +431,7 @@ func processCategoryOptimizationJob(jobID, workerToken, prompt string) {
 		finishAIAgentSEOJob(jobID, workerToken, "paused", "AI 配置不可用，请修复后继续 / AI configuration unavailable; fix and resume. Product data retained.")
 		return
 	}
+	requestCtx := aiJobRequestContext(jobID, workerToken)
 	workers := maxAutoCategoryOptimizationWorkers
 	workerErrors := make(chan error, workers)
 	if workers > 0 {
@@ -441,7 +442,7 @@ func processCategoryOptimizationJob(jobID, workerToken, prompt string) {
 			go func() {
 				defer wg.Done()
 				for item := range work {
-					if err := processCategoryOptimizationItem(context.Background(), jobID, workerToken, item, opts, llmSetting, llmAPIKey); err != nil {
+					if err := processCategoryOptimizationItem(requestCtx, jobID, workerToken, item, opts, llmSetting, llmAPIKey); err != nil {
 						select {
 						case workerErrors <- err:
 						default:

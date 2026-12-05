@@ -6,6 +6,7 @@ import (
 
 // ContactMessage 联系消息模型
 type ContactMessage struct {
+	IdempotencyKey     *string    `json:"-" gorm:"size:64;uniqueIndex"`
 	ID                 uint       `json:"id" gorm:"primaryKey"`
 	Name               string     `json:"name" gorm:"type:varchar(100);not null" binding:"required"`
 	Email              string     `json:"email" gorm:"type:varchar(100);not null;index" binding:"required,email"`

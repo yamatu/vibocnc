@@ -31,7 +31,7 @@ func (cc *CacheController) GetSettings(c *gin.Context) {
 	var s models.CloudflareCacheSetting
 	if err := db.First(&s, 1).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			s = models.CloudflareCacheSetting{ID: 1, Enabled: false, AutoPurgeOnMutation: true, AutoClearRedisOnMutation: true}
+			s = models.CloudflareCacheSetting{ID: 1, Enabled: false, AutoPurgeOnMutation: true, AutoClearRedisOnMutation: true, CrawlerRateLimitPerMinute: 30, CrawlerChallengeEnabled: true, CrawlerChallengeDurationMin: 60, CrawlerChallengeMode: "managed_challenge", AllowKnownCrawlers: true}
 			_ = db.Create(&s).Error
 
 		} else {
@@ -50,7 +50,13 @@ type updateSettingsRequest struct {
 	AutoPurgeOnMutation      *bool   `json:"auto_purge_on_mutation"`
 	AutoClearRedisOnMutation *bool   `json:"auto_clear_redis_on_mutation"`
 	AutoPurgeIntervalMinutes *int    `json:"auto_purge_interval_minutes"`
-	PurgeEverything          *bool   `json:"purge_everything"`
+	PurgeEverything             *bool   `json:"purge_everything"`
+	CrawlerDefenseEnabled       *bool   `json:"crawler_defense_enabled"`
+	CrawlerRateLimitPerMinute   *int    `json:"crawler_rate_limit_per_minute"`
+	CrawlerChallengeEnabled     *bool   `json:"crawler_challenge_enabled"`
+	CrawlerChallengeDurationMin *int    `json:"crawler_challenge_duration_minutes"`
+	CrawlerChallengeMode        *string `json:"crawler_challenge_mode"`
+	AllowKnownCrawlers          *bool   `json:"allow_known_crawlers"`
 }
 
 func (cc *CacheController) UpdateSettings(c *gin.Context) {
@@ -69,7 +75,7 @@ func (cc *CacheController) UpdateSettings(c *gin.Context) {
 	var s models.CloudflareCacheSetting
 	if err := db.First(&s, 1).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
-			s = models.CloudflareCacheSetting{ID: 1, Enabled: false, AutoPurgeOnMutation: true, AutoClearRedisOnMutation: true}
+			s = models.CloudflareCacheSetting{ID: 1, Enabled: false, AutoPurgeOnMutation: true, AutoClearRedisOnMutation: true, CrawlerRateLimitPerMinute: 30, CrawlerChallengeEnabled: true, CrawlerChallengeDurationMin: 60, CrawlerChallengeMode: "managed_challenge", AllowKnownCrawlers: true}
 			if e := db.Create(&s).Error; e != nil {
 				c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to init settings", Error: e.Error()})
 				return
@@ -104,6 +110,37 @@ func (cc *CacheController) UpdateSettings(c *gin.Context) {
 	}
 	if req.PurgeEverything != nil {
 		s.PurgeEverything = *req.PurgeEverything
+	}
+	if req.CrawlerDefenseEnabled != nil {
+		s.CrawlerDefenseEnabled = *req.CrawlerDefenseEnabled
+	}
+	if req.CrawlerRateLimitPerMinute != nil {
+		if *req.CrawlerRateLimitPerMinute < 1 || *req.CrawlerRateLimitPerMinute > 100000 {
+			c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid crawler rate limit", Error: "crawler_rate_limit_per_minute must be between 1 and 100000"})
+			return
+		}
+		s.CrawlerRateLimitPerMinute = *req.CrawlerRateLimitPerMinute
+	}
+	if req.CrawlerChallengeEnabled != nil {
+		s.CrawlerChallengeEnabled = *req.CrawlerChallengeEnabled
+	}
+	if req.CrawlerChallengeDurationMin != nil {
+		if *req.CrawlerChallengeDurationMin < 5 || *req.CrawlerChallengeDurationMin > 10080 {
+			c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid crawler challenge duration", Error: "crawler_challenge_duration_minutes must be between 5 and 10080"})
+			return
+		}
+		s.CrawlerChallengeDurationMin = *req.CrawlerChallengeDurationMin
+	}
+	if req.CrawlerChallengeMode != nil {
+		mode := strings.TrimSpace(*req.CrawlerChallengeMode)
+		if mode != "managed_challenge" && mode != "challenge" && mode != "js_challenge" {
+			c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid crawler challenge mode", Error: "invalid_challenge_mode"})
+			return
+		}
+		s.CrawlerChallengeMode = mode
+	}
+	if req.AllowKnownCrawlers != nil {
+		s.AllowKnownCrawlers = *req.AllowKnownCrawlers
 	}
 
 	if req.ApiKey != nil {

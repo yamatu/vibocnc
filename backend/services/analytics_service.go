@@ -131,6 +131,8 @@ var strongBotPatterns = []string{
 	"ia_archiver", "alexabot", "mj12bot", "ahrefsbot", "semrushbot",
 	"dotbot", "rogerbot", "seznambot", "twitterbot", "linkedinbot",
 	"applebot", "petalbot", "bytespider", "ccbot", "gptbot",
+	"oai-searchbot", "chatgpt-user", "claudebot", "claude-searchbot", "claude-user",
+	"perplexitybot", "perplexity-user", "google-extended", "googleother", "amazonbot",
 	"headlesschrome", "phantomjs", "selenium", "puppeteer", "playwright",
 	"scrapy", "httpclient", "apachebench", "loadrunner", "jmeter",
 	"uptimerobot", "pingdom", "site24x7", "statuscake", "datadog",
@@ -267,4 +269,23 @@ func StartAnalyticsCleanupScheduler() {
 			}
 		}
 	}()
+}
+
+// IsKnownCrawlerAllowed keeps recognized SEO and AI/GEO crawlers usable when defense is enabled.
+func IsKnownCrawlerAllowed(ua, botName string) bool {
+	value := strings.ToLower(strings.TrimSpace(ua + " " + botName))
+	for _, token := range []string{
+		"googlebot", "google-extended", "googleother",
+		"bingbot", "yandexbot", "baiduspider", "duckduckbot", "sogou",
+		"applebot", "petalbot",
+		"gptbot", "oai-searchbot", "chatgpt-user",
+		"claudebot", "claude-searchbot", "claude-user",
+		"perplexitybot", "perplexity-user",
+		"amazonbot", "ccbot",
+	} {
+		if strings.Contains(value, token) {
+			return true
+		}
+	}
+	return false
 }
