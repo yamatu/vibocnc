@@ -300,15 +300,17 @@ func notifyAdminOrderEvent(db *gorm.DB, siteURL string, orderID uint, event stri
 	headerID := fmt.Sprintf("admin-order-%s:%s:%d", evt, orderNoForHeader(order), order.ID)
 
 	fails := 0
+	var failedRecipients []string
 	var lastErr error
 	for _, to := range recipients {
 		if e := SendEmail(db, EmailSendOptions{To: to, Subject: subj, Text: txt, HTML: html, Headers: map[string]string{"X-Entity-Ref-ID": headerID}}); e != nil {
 			fails++
+			failedRecipients = append(failedRecipients, to)
 			lastErr = e
 		}
 	}
 	if fails > 0 {
-		return fmt.Errorf("order notification: failed to send to %d recipient(s): %v", fails, lastErr)
+		return fmt.Errorf("order notification: failed to send to %d recipient(s) [%s]: %v", fails, strings.Join(failedRecipients, ", "), lastErr)
 	}
 	return nil
 }

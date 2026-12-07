@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 )
+
+const realisticBrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 var productIdentifierTokenPattern = regexp.MustCompile(`[A-Z0-9]+`)
 
@@ -284,7 +287,8 @@ func searchProductEvidenceUncached(ctx context.Context, brand, model string) ([]
 			lastErr = err
 			continue
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; VIBOCNCBot/1.0; +https://vibocnc.com)")
+		req.Header.Set("User-Agent", realisticBrowserUserAgent)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 		var resp *http.Response
 		for attempt := 0; attempt < 3; attempt++ {
@@ -371,6 +375,9 @@ func fetchManufacturerPageEvidence(ctx context.Context, results []ProductWebEvid
 		if err != nil {
 			continue
 		}
+		req.Header.Set("User-Agent", realisticBrowserUserAgent)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 		resp, err := NewPublicHTTPClient(6 * time.Second).Do(req)
 		if err != nil {
 			continue
@@ -398,7 +405,14 @@ func classifyEvidenceSource(rawURL string, official bool) (string, string) {
 		return "manufacturer", "manufacturer"
 	}
 	lower := strings.ToLower(rawURL)
-	for _, marker := range []string{"fanuc.com", "abb.com", "siemens.com", "rockwellautomation.com", "mitsubishielectric.com", "omron.com", "sick.com", "tamagawa-seiki.com", "fluke.com"} {
+	for _, marker := range []string{
+		"fanuc.com", "abb.com", "siemens.com", "rockwellautomation.com", "mitsubishielectric.com",
+		"omron.com", "sick.com", "tamagawa-seiki.com", "fluke.com", "se.com", "schneider-electric.com",
+		"boschrexroth.com", "honeywell.com", "festo.com", "balluff.com", "phoenixcontact.com",
+		"danfoss.com", "keyence.com", "turck.", "parker.com", "eaton.com", "yaskawa.com",
+		"lenze.com", "leuze.com", "ifm.com", "pepperl-fuchs.com", "beckhoff.com", "br-automation.com",
+		"pilz.com", "yokogawa.com", "fujielectric.com", "heidenhain.", "kollmorgen.com", "ge.com",
+	} {
 		if strings.Contains(lower, marker) {
 			return "manufacturer", "manufacturer"
 		}
@@ -442,8 +456,8 @@ func productEvidenceEndpoints(brand, model string) []productEvidenceEndpoint {
 		}
 		officialQuery := fmt.Sprintf("(\"%s\" OR \"%s\") Siemens (site:mall.industry.siemens.com OR site:support.industry.siemens.com)", model, compact)
 		endpoints = append(endpoints,
-			productEvidenceEndpoint{URL: "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(officialQuery)},
 			productEvidenceEndpoint{URL: "https://www.bing.com/search?q=" + url.QueryEscape(officialQuery)},
+			productEvidenceEndpoint{URL: "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(officialQuery)},
 		)
 	}
 	if domain := manufacturerDomain(brand); domain != "" {
@@ -451,8 +465,8 @@ func productEvidenceEndpoints(brand, model string) []productEvidenceEndpoint {
 		endpoints = append(endpoints, productEvidenceEndpoint{URL: "https://www.bing.com/search?q=" + url.QueryEscape(officialQuery)})
 	}
 	endpoints = append(endpoints,
-		productEvidenceEndpoint{URL: "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)},
 		productEvidenceEndpoint{URL: "https://www.bing.com/search?q=" + url.QueryEscape(query)},
+		productEvidenceEndpoint{URL: "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)},
 	)
 	return endpoints
 }
@@ -475,6 +489,52 @@ func manufacturerDomain(brand string) string {
 		return "sick.com"
 	case "fluke":
 		return "fluke.com"
+	case "schneider":
+		return "se.com"
+	case "bosch-rexroth":
+		return "boschrexroth.com"
+	case "honeywell":
+		return "honeywell.com"
+	case "festo":
+		return "festo.com"
+	case "balluff":
+		return "balluff.com"
+	case "phoenixcontact":
+		return "phoenixcontact.com"
+	case "danfoss":
+		return "danfoss.com"
+	case "keyence":
+		return "keyence.com"
+	case "turck":
+		return "turck.de"
+	case "parkerhannifin":
+		return "parker.com"
+	case "eaton", "cutlerhammer":
+		return "eaton.com"
+	case "yaskawa":
+		return "yaskawa.com"
+	case "lenze":
+		return "lenze.com"
+	case "leuze":
+		return "leuze.com"
+	case "ifm":
+		return "ifm.com"
+	case "pepperlfuchs":
+		return "pepperl-fuchs.com"
+	case "beckhoff":
+		return "beckhoff.com"
+	case "br":
+		return "br-automation.com"
+	case "pilz":
+		return "pilz.com"
+	case "yokogawa":
+		return "yokogawa.com"
+	case "fujielectric":
+		return "fujielectric.com"
+	case "heidenhain":
+		return "heidenhain.com"
+	case "kollmorgen":
+		return "kollmorgen.com"
 	default:
 		return ""
 	}
@@ -507,23 +567,62 @@ func parseSiemensOfficialProductEvidence(html, sourceURL, model string) []Produc
 	}}
 }
 
+// decodeSearchResultURL unwraps search-engine redirect URLs such as Bing's
+// /ck/a?!&&p=...&u=a1<base64url> or DuckDuckGo's /l/?uddg=<url> so downstream
+// evidence ranking and manufacturer page fetchers see the real destination.
+func decodeSearchResultURL(rawHref string) string {
+	href := strings.TrimSpace(rawHref)
+	if href == "" {
+		return ""
+	}
+	parsed, err := url.Parse(href)
+	if err != nil {
+		return href
+	}
+	host := strings.ToLower(parsed.Host)
+	if strings.Contains(host, "bing.com") && strings.HasPrefix(parsed.Path, "/ck/a") {
+		if uParam := parsed.Query().Get("u"); strings.HasPrefix(uParam, "a1") && len(uParam) > 2 {
+			payload := uParam[2:]
+			if decoded, err := base64.RawURLEncoding.DecodeString(payload); err == nil {
+				target := strings.TrimSpace(string(decoded))
+				if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+					return target
+				}
+			}
+			if decoded, err := base64.URLEncoding.DecodeString(payload); err == nil {
+				target := strings.TrimSpace(string(decoded))
+				if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+					return target
+				}
+			}
+		}
+	}
+	if strings.Contains(host, "duckduckgo.com") {
+		if uddg := parsed.Query().Get("uddg"); strings.HasPrefix(uddg, "http://") || strings.HasPrefix(uddg, "https://") {
+			return uddg
+		}
+	}
+	return href
+}
+
 func parseProductWebEvidence(html, sourceURL string) []ProductWebEvidence {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
 	if err != nil {
 		return nil
 	}
-	results := make([]ProductWebEvidence, 0, 5)
+	results := make([]ProductWebEvidence, 0, 8)
 	seen := map[string]bool{}
-	selectors := []string{".result", "li.b_algo"}
+	selectors := []string{"li.b_algo", ".result"}
 	for _, selector := range selectors {
 		doc.Find(selector).EachWithBreak(func(_ int, item *goquery.Selection) bool {
-			if len(results) >= 5 {
+			if len(results) >= 8 {
 				return false
 			}
-			link := item.Find("a.result__a, h2 a").First()
+			link := item.Find("h2 a, a.result__a").First()
 			title := strings.TrimSpace(link.Text())
 			href, _ := link.Attr("href")
-			snippet := strings.TrimSpace(item.Find(".result__snippet, .b_caption p").First().Text())
+			href = decodeSearchResultURL(href)
+			snippet := strings.TrimSpace(item.Find(".b_caption p, .b_algoSlug, .result__snippet").First().Text())
 			if title == "" {
 				title = strings.TrimSpace(item.Text())
 			}
@@ -538,7 +637,7 @@ func parseProductWebEvidence(html, sourceURL string) []ProductWebEvidence {
 			results = append(results, ProductWebEvidence{Title: limitLen(title, 300), URL: limitLen(href, 1000), Snippet: limitLen(snippet, 700)})
 			return true
 		})
-		if len(results) >= 5 {
+		if len(results) >= 8 {
 			break
 		}
 	}

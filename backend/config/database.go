@@ -1136,6 +1136,7 @@ func MigratedModels() []interface{} {
 		&models.HotlinkProtectionSetting{},
 		&models.PayPalSetting{},
 		&models.TurnstileSetting{},
+		&models.GoogleOAuthSetting{},
 		&models.HomepageContentDraft{},
 		&models.SocialLinkSetting{},
 		&models.EmailSetting{},

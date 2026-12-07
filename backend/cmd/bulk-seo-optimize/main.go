@@ -253,8 +253,10 @@ func (bo bulkOptimizer) buildSEOUpdates(p models.Product, brand string, model st
 			updates["manufacturer"] = canonicalManufacturer
 		}
 	}
-	if bo.forceUpdate || strings.TrimSpace(p.OriginCountry) == "" {
-		updates["origin_country"] = "China"
+	if bo.forceUpdate || strings.TrimSpace(p.OriginCountry) == "" || strings.EqualFold(strings.TrimSpace(p.OriginCountry), "China") {
+		if resolvedOrigin := services.ResolveProductOriginCountry(p.OriginCountry, brand); resolvedOrigin != "" {
+			updates["origin_country"] = resolvedOrigin
+		}
 	}
 	if bo.forceUpdate || strings.TrimSpace(p.LeadTime) == "" {
 		updates["lead_time"] = services.CurrentCommercePolicy().DefaultLeadTime

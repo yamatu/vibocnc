@@ -3,6 +3,7 @@ package controllers
 import (
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"fanuc-backend/config"
@@ -11,10 +12,32 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type DashboardController struct{}
+const (
+	dashboardStatsCacheTTL   = 20 * time.Second
+	dashboardRevenueCacheTTL = 30 * time.Second
+)
+
+type cachedDashboardStats struct {
+	data      DashboardStats
+	expiresAt time.Time
+}
+
+type cachedRevenueSeries struct {
+	data      []RevenueData
+	expiresAt time.Time
+}
+
+type DashboardController struct {
+	statsMu       sync.RWMutex
+	statsCache    *cachedDashboardStats
+	revenueMu     sync.RWMutex
+	revenueCaches map[string]cachedRevenueSeries
+}
 
 func NewDashboardController() *DashboardController {
-	return &DashboardController{}
+	return &DashboardController{
+		revenueCaches: make(map[string]cachedRevenueSeries),
+	}
 }
 
 type DashboardStats struct {
@@ -71,203 +94,161 @@ type RevenueData struct {
 // @Failure 500 {object} models.APIResponse
 // @Router /api/v1/admin/dashboard/stats [get]
 func (c *DashboardController) GetDashboardStats(ctx *gin.Context) {
-	db := config.GetDB()
-
-	// Get total products count
-	var totalProducts int64
-	if err := db.Model(&models.Product{}).Count(&totalProducts).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get products count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get active products count
-	var activeProducts int64
-	if err := db.Model(&models.Product{}).Where("is_active = ?", true).Count(&activeProducts).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get active products count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get featured products count
-	var featuredProducts int64
-	if err := db.Model(&models.Product{}).Where("is_featured = ?", true).Count(&featuredProducts).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get featured products count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get total categories count
-	var totalCategories int64
-	if err := db.Model(&models.Category{}).Count(&totalCategories).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get categories count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get total paid orders count
-	var totalOrders int64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status = ?", "paid").
-		Where("status <> ?", "cancelled").
-		Count(&totalOrders).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get orders count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get pending orders count
-	var pendingOrders int64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status <> ?", "paid").
-		Where("status <> ?", "cancelled").
-		Count(&pendingOrders).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get pending orders count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get completed orders count (paid orders)
-	var completedOrders int64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status = ?", "paid").
-		Where("status <> ?", "cancelled").
-		Count(&completedOrders).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get completed orders count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get monthly paid orders count (current month)
+	forceRefresh := ctx.Query("refresh") == "1"
 	now := time.Now()
+
+	if !forceRefresh {
+		c.statsMu.RLock()
+		if c.statsCache != nil && now.Before(c.statsCache.expiresAt) {
+			cached := c.statsCache.data
+			c.statsMu.RUnlock()
+			ctx.JSON(http.StatusOK, models.APIResponse{
+				Success: true,
+				Message: "Dashboard statistics retrieved successfully",
+				Data:    cached,
+			})
+			return
+		}
+		c.statsMu.RUnlock()
+	}
+
+	db := config.GetDB()
 	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	var monthlyOrders int64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status = ?", "paid").
-		Where("status <> ?", "cancelled").
-		Where("created_at >= ? AND created_at <= ?", startOfMonth, now).
-		Count(&monthlyOrders).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get monthly orders count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get total revenue (paid orders)
-	var totalRevenue float64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status = ?", "paid").
-		Where("status <> ?", "cancelled").
-		Select("COALESCE(SUM(total_amount), 0)").
-		Scan(&totalRevenue).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get total revenue",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get monthly revenue (paid orders)
-	var monthlyRevenue float64
-	if err := db.Model(&models.Order{}).
-		Where("payment_status = ?", "paid").
-		Where("status <> ?", "cancelled").
-		Where("created_at >= ? AND created_at <= ?", startOfMonth, now).
-		Select("COALESCE(SUM(total_amount), 0)").
-		Scan(&monthlyRevenue).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get monthly revenue",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get total users count (admin users)
-	var totalUsers int64
-	if err := db.Model(&models.AdminUser{}).Count(&totalUsers).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get users count",
-			Error:   err.Error(),
-		})
-		return
-	}
-
-	// Get active users count (users who logged in within last 30 days)
 	thirtyDaysAgo := now.AddDate(0, 0, -30)
-	var activeUsers int64
-	if err := db.Model(&models.AdminUser{}).Where("last_login >= ?", thirtyDaysAgo).Count(&activeUsers).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get active users count",
-			Error:   err.Error(),
-		})
-		return
+
+	type productAgg struct {
+		TotalProducts    int64 `gorm:"column:total_products"`
+		ActiveProducts   int64 `gorm:"column:active_products"`
+		FeaturedProducts int64 `gorm:"column:featured_products"`
+	}
+	type orderAgg struct {
+		TotalOrders    int64   `gorm:"column:total_orders"`
+		PendingOrders  int64   `gorm:"column:pending_orders"`
+		MonthlyOrders  int64   `gorm:"column:monthly_orders"`
+		TotalRevenue   float64 `gorm:"column:total_revenue"`
+		MonthlyRevenue float64 `gorm:"column:monthly_revenue"`
+	}
+	type userAgg struct {
+		TotalUsers  int64 `gorm:"column:total_users"`
+		ActiveUsers int64 `gorm:"column:active_users"`
 	}
 
-	// Get total banners count
-	var totalBanners int64
-	if err := db.Model(&models.Banner{}).Count(&totalBanners).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get banners count",
-			Error:   err.Error(),
-		})
-		return
-	}
+	var (
+		prodRes            productAgg
+		orderRes           orderAgg
+		userRes            userAgg
+		totalCategories    int64
+		totalBanners       int64
+		totalPurchaseLinks int64
 
-	// Get total purchase links count
-	var totalPurchaseLinks int64
-	if err := db.Model(&models.PurchaseLink{}).Count(&totalPurchaseLinks).Error; err != nil {
-		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to get purchase links count",
-			Error:   err.Error(),
-		})
-		return
+		errProd     error
+		errOrder    error
+		errUser     error
+		errCat      error
+		errBanner   error
+		errPurchase error
+		wg          sync.WaitGroup
+	)
+
+	wg.Add(6)
+
+	go func() {
+		defer wg.Done()
+		errProd = db.Model(&models.Product{}).
+			Select(
+				"COUNT(*) AS total_products, " +
+					"COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active_products, " +
+					"COALESCE(SUM(CASE WHEN is_featured = 1 THEN 1 ELSE 0 END), 0) AS featured_products",
+			).
+			Scan(&prodRes).Error
+	}()
+
+	go func() {
+		defer wg.Done()
+		errOrder = db.Model(&models.Order{}).
+			Select(
+				"COALESCE(SUM(CASE WHEN payment_status = 'paid' AND status <> 'cancelled' THEN 1 ELSE 0 END), 0) AS total_orders, "+
+					"COALESCE(SUM(CASE WHEN payment_status <> 'paid' AND status <> 'cancelled' THEN 1 ELSE 0 END), 0) AS pending_orders, "+
+					"COALESCE(SUM(CASE WHEN payment_status = 'paid' AND status <> 'cancelled' AND created_at >= ? AND created_at <= ? THEN 1 ELSE 0 END), 0) AS monthly_orders, "+
+					"COALESCE(SUM(CASE WHEN payment_status = 'paid' AND status <> 'cancelled' THEN total_amount ELSE 0 END), 0) AS total_revenue, "+
+					"COALESCE(SUM(CASE WHEN payment_status = 'paid' AND status <> 'cancelled' AND created_at >= ? AND created_at <= ? THEN total_amount ELSE 0 END), 0) AS monthly_revenue",
+				startOfMonth, now, startOfMonth, now,
+			).
+			Scan(&orderRes).Error
+	}()
+
+	go func() {
+		defer wg.Done()
+		errUser = db.Model(&models.AdminUser{}).
+			Select(
+				"COUNT(*) AS total_users, "+
+					"COALESCE(SUM(CASE WHEN last_login >= ? THEN 1 ELSE 0 END), 0) AS active_users",
+				thirtyDaysAgo,
+			).
+			Scan(&userRes).Error
+	}()
+
+	go func() {
+		defer wg.Done()
+		errCat = db.Model(&models.Category{}).Count(&totalCategories).Error
+	}()
+
+	go func() {
+		defer wg.Done()
+		errBanner = db.Model(&models.Banner{}).Count(&totalBanners).Error
+	}()
+
+	go func() {
+		defer wg.Done()
+		errPurchase = db.Model(&models.PurchaseLink{}).Count(&totalPurchaseLinks).Error
+	}()
+
+	wg.Wait()
+
+	for _, pair := range []struct {
+		msg string
+		err error
+	}{
+		{"Failed to get products count", errProd},
+		{"Failed to get orders statistics", errOrder},
+		{"Failed to get users count", errUser},
+		{"Failed to get categories count", errCat},
+		{"Failed to get banners count", errBanner},
+		{"Failed to get purchase links count", errPurchase},
+	} {
+		if pair.err != nil {
+			ctx.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: pair.msg,
+				Error:   pair.err.Error(),
+			})
+			return
+		}
 	}
 
 	stats := DashboardStats{
-		TotalProducts:      totalProducts,
-		ActiveProducts:     activeProducts,
-		FeaturedProducts:   featuredProducts,
+		TotalProducts:      prodRes.TotalProducts,
+		ActiveProducts:     prodRes.ActiveProducts,
+		FeaturedProducts:   prodRes.FeaturedProducts,
 		TotalCategories:    totalCategories,
-		TotalOrders:        totalOrders,
-		PendingOrders:      pendingOrders,
-		CompletedOrders:    completedOrders,
-		MonthlyOrders:      monthlyOrders,
-		TotalRevenue:       totalRevenue,
-		MonthlyRevenue:     monthlyRevenue,
-		TotalUsers:         totalUsers,
-		ActiveUsers:        activeUsers,
+		TotalOrders:        orderRes.TotalOrders,
+		PendingOrders:      orderRes.PendingOrders,
+		CompletedOrders:    orderRes.TotalOrders,
+		MonthlyOrders:      orderRes.MonthlyOrders,
+		TotalRevenue:       orderRes.TotalRevenue,
+		MonthlyRevenue:     orderRes.MonthlyRevenue,
+		TotalUsers:         userRes.TotalUsers,
+		ActiveUsers:        userRes.ActiveUsers,
 		TotalBanners:       totalBanners,
 		TotalPurchaseLinks: totalPurchaseLinks,
 	}
+
+	c.statsMu.Lock()
+	c.statsCache = &cachedDashboardStats{
+		data:      stats,
+		expiresAt: time.Now().Add(dashboardStatsCacheTTL),
+	}
+	c.statsMu.Unlock()
 
 	ctx.JSON(http.StatusOK, models.APIResponse{
 		Success: true,
@@ -296,44 +277,34 @@ func (c *DashboardController) GetRecentOrders(ctx *gin.Context) {
 	limit := 5
 	if limitStr := ctx.Query("limit"); limitStr != "" {
 		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
+			if parsedLimit > 50 {
+				parsedLimit = 50
+			}
 			limit = parsedLimit
 		}
 	}
 
-	query := db.Preload("Items").Preload("Items.Product").
+	// Only select columns needed for RecentOrder; avoid expensive unused Preloads.
+	query := db.Model(&models.Order{}).
+		Select("id, order_number, customer_name, customer_email, total_amount, status, created_at").
 		Order("created_at DESC").
 		Limit(limit)
 
 	// Default: show paid orders on the dashboard.
 	// You can override this by passing ?include_pending=1.
-	// Note: paid orders can be in confirmed/processing/shipped/delivered.
 	includePending := ctx.Query("include_pending") == "1"
 	if !includePending {
 		query = query.Where("payment_status = ?", "paid").Where("status <> ?", "cancelled")
 	}
 
-	var orders []models.Order
-	if err := query.Find(&orders).Error; err != nil {
+	recentOrders := []RecentOrder{}
+	if err := query.Scan(&recentOrders).Error; err != nil {
 		ctx.JSON(http.StatusInternalServerError, models.APIResponse{
 			Success: false,
 			Message: "Failed to get recent orders",
 			Error:   err.Error(),
 		})
 		return
-	}
-
-	// Convert to RecentOrder format
-	recentOrders := []RecentOrder{}
-	for _, order := range orders {
-		recentOrders = append(recentOrders, RecentOrder{
-			ID:            order.ID,
-			OrderNumber:   order.OrderNumber,
-			CustomerName:  order.CustomerName,
-			CustomerEmail: order.CustomerEmail,
-			TotalAmount:   order.TotalAmount,
-			Status:        order.Status,
-			CreatedAt:     order.CreatedAt,
-		})
 	}
 
 	ctx.JSON(http.StatusOK, models.APIResponse{
@@ -363,6 +334,9 @@ func (c *DashboardController) GetTopProducts(ctx *gin.Context) {
 	limit := 5
 	if limitStr := ctx.Query("limit"); limitStr != "" {
 		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
+			if parsedLimit > 50 {
+				parsedLimit = 50
+			}
 			limit = parsedLimit
 		}
 	}
@@ -396,11 +370,6 @@ func (c *DashboardController) GetTopProducts(ctx *gin.Context) {
 		query = query.Where("orders.created_at >= ?", since)
 	}
 	if err := query.
-		Select(
-			"products.id AS id, products.name AS name, products.sku AS sku, products.price AS price, " +
-				"COALESCE(SUM(order_items.quantity), 0) AS total_sold, " +
-				"COALESCE(SUM(order_items.total_price), 0) AS revenue",
-		).
 		Group("products.id, products.name, products.sku, products.price").
 		Order("total_sold DESC, revenue DESC").
 		Limit(limit).
@@ -433,98 +402,157 @@ func (c *DashboardController) GetTopProducts(ctx *gin.Context) {
 // @Failure 500 {object} models.APIResponse
 // @Router /api/v1/admin/dashboard/revenue [get]
 func (c *DashboardController) GetRevenueData(ctx *gin.Context) {
-	db := config.GetDB()
 	period := ctx.DefaultQuery("period", "month")
-
-	var revenueData []RevenueData
+	if period != "week" && period != "year" {
+		period = "month"
+	}
+	forceRefresh := ctx.Query("refresh") == "1"
 	now := time.Now()
+
+	if !forceRefresh {
+		c.revenueMu.RLock()
+		if entry, ok := c.revenueCaches[period]; ok && now.Before(entry.expiresAt) {
+			cached := entry.data
+			c.revenueMu.RUnlock()
+			ctx.JSON(http.StatusOK, models.APIResponse{
+				Success: true,
+				Message: "Revenue data retrieved successfully",
+				Data:    cached,
+			})
+			return
+		}
+		c.revenueMu.RUnlock()
+	}
+
+	db := config.GetDB()
+
+	type bucketRow struct {
+		Bucket  string  `gorm:"column:bucket"`
+		Revenue float64 `gorm:"column:revenue"`
+		Orders  int64   `gorm:"column:orders"`
+	}
+
+	var (
+		rows        []bucketRow
+		revenueData []RevenueData
+	)
 
 	switch period {
 	case "week":
-		// Get last 7 days
+		startDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+		endDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, 1)
+
+		if err := db.Model(&models.Order{}).
+			Select("DATE_FORMAT(created_at, '%Y-%m-%d') AS bucket, COALESCE(SUM(total_amount), 0) AS revenue, COUNT(*) AS orders").
+			Where("payment_status = ?", "paid").
+			Where("status <> ?", "cancelled").
+			Where("created_at >= ? AND created_at < ?", startDate, endDate).
+			Group("bucket").
+			Scan(&rows).Error; err != nil {
+			ctx.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: "Failed to get revenue data",
+				Error:   err.Error(),
+			})
+			return
+		}
+
+		byBucket := make(map[string]bucketRow, len(rows))
+		for _, r := range rows {
+			byBucket[r.Bucket] = r
+		}
+
+		revenueData = make([]RevenueData, 0, 7)
 		for i := 6; i >= 0; i-- {
-			date := now.AddDate(0, 0, -i)
-			startOfDay := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
-			endOfDay := startOfDay.Add(24 * time.Hour)
-
-			var revenue float64
-			var orders int64
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfDay, endOfDay).
-				Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue)
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfDay, endOfDay).
-				Count(&orders)
-
+			d := now.AddDate(0, 0, -i)
+			key := d.Format("2006-01-02")
+			r := byBucket[key]
 			revenueData = append(revenueData, RevenueData{
-				Month:   date.Format("Jan 02"),
-				Revenue: revenue,
-				Orders:  orders,
+				Month:   d.Format("Jan 02"),
+				Revenue: r.Revenue,
+				Orders:  r.Orders,
 			})
 		}
+
 	case "year":
-		// Get last 12 months
+		startMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -11, 0)
+		endMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, 1, 0)
+
+		if err := db.Model(&models.Order{}).
+			Select("DATE_FORMAT(created_at, '%Y-%m') AS bucket, COALESCE(SUM(total_amount), 0) AS revenue, COUNT(*) AS orders").
+			Where("payment_status = ?", "paid").
+			Where("status <> ?", "cancelled").
+			Where("created_at >= ? AND created_at < ?", startMonth, endMonth).
+			Group("bucket").
+			Scan(&rows).Error; err != nil {
+			ctx.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: "Failed to get revenue data",
+				Error:   err.Error(),
+			})
+			return
+		}
+
+		byBucket := make(map[string]bucketRow, len(rows))
+		for _, r := range rows {
+			byBucket[r.Bucket] = r
+		}
+
+		revenueData = make([]RevenueData, 0, 12)
 		for i := 11; i >= 0; i-- {
-			date := now.AddDate(0, -i, 0)
-			startOfMonth := time.Date(date.Year(), date.Month(), 1, 0, 0, 0, 0, date.Location())
-			endOfMonth := startOfMonth.AddDate(0, 1, 0)
-
-			var revenue float64
-			var orders int64
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfMonth, endOfMonth).
-				Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue)
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfMonth, endOfMonth).
-				Count(&orders)
-
+			d := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(0, -i, 0)
+			key := d.Format("2006-01")
+			r := byBucket[key]
 			revenueData = append(revenueData, RevenueData{
-				Month:   date.Format("Jan 2006"),
-				Revenue: revenue,
-				Orders:  orders,
+				Month:   d.Format("Jan 2006"),
+				Revenue: r.Revenue,
+				Orders:  r.Orders,
 			})
 		}
-	default: // month
-		// Get last 30 days
+
+	default: // month (last 30 days)
+		startDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -29)
+		endDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, 1)
+
+		if err := db.Model(&models.Order{}).
+			Select("DATE_FORMAT(created_at, '%Y-%m-%d') AS bucket, COALESCE(SUM(total_amount), 0) AS revenue, COUNT(*) AS orders").
+			Where("payment_status = ?", "paid").
+			Where("status <> ?", "cancelled").
+			Where("created_at >= ? AND created_at < ?", startDate, endDate).
+			Group("bucket").
+			Scan(&rows).Error; err != nil {
+			ctx.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: "Failed to get revenue data",
+				Error:   err.Error(),
+			})
+			return
+		}
+
+		byBucket := make(map[string]bucketRow, len(rows))
+		for _, r := range rows {
+			byBucket[r.Bucket] = r
+		}
+
+		revenueData = make([]RevenueData, 0, 30)
 		for i := 29; i >= 0; i-- {
-			date := now.AddDate(0, 0, -i)
-			startOfDay := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
-			endOfDay := startOfDay.Add(24 * time.Hour)
-
-			var revenue float64
-			var orders int64
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfDay, endOfDay).
-				Select("COALESCE(SUM(total_amount), 0)").Scan(&revenue)
-
-			db.Model(&models.Order{}).
-				Where("payment_status = ?", "paid").
-				Where("status <> ?", "cancelled").
-				Where("created_at >= ? AND created_at < ?", startOfDay, endOfDay).
-				Count(&orders)
-
+			d := now.AddDate(0, 0, -i)
+			key := d.Format("2006-01-02")
+			r := byBucket[key]
 			revenueData = append(revenueData, RevenueData{
-				Month:   date.Format("Jan 02"),
-				Revenue: revenue,
-				Orders:  orders,
+				Month:   d.Format("Jan 02"),
+				Revenue: r.Revenue,
+				Orders:  r.Orders,
 			})
 		}
 	}
+
+	c.revenueMu.Lock()
+	c.revenueCaches[period] = cachedRevenueSeries{
+		data:      revenueData,
+		expiresAt: time.Now().Add(dashboardRevenueCacheTTL),
+	}
+	c.revenueMu.Unlock()
 
 	ctx.JSON(http.StatusOK, models.APIResponse{
 		Success: true,

@@ -450,8 +450,8 @@ func processListingItem(ctx context.Context, setting *models.AIAgentSetting, api
 	}
 	var evidence []services.ProductWebEvidence
 	if opts.UseWebSearch && opts.Mode != "content" && (!automatic || len(services.ProductDescriptionParameters(product)) == 0) {
-		setAISEOItemProgress(db, item.ID, "联网检索型号资料 / Researching the part number online")
-		evidence = collectListingEvidence(ctx, product)
+		setAISEOItemProgress(db, item.ID, "联网与数据手册检索 / Researching part specs & catalog rules")
+		evidence = collectListingEvidence(ctx, db, product)
 	}
 	if requeueAPIProtectedListingItem(ctx, db, jobID, workerToken, item.ID) {
 		return
@@ -573,6 +573,9 @@ func processListingItem(ctx context.Context, setting *models.AIAgentSetting, api
 		candidate := product
 		candidate.Description = output.Record.Description
 		candidate.ShortDescription = output.Record.ShortDescription
+		if strings.TrimSpace(output.Record.TechnicalSpecs) != "" {
+			candidate.TechnicalSpecs = output.Record.TechnicalSpecs
+		}
 		if remaining := services.EvaluateProductDescriptionReadiness(candidate); len(remaining) > 0 {
 			finishListingItem(db, jobID, workerToken, item, "unresolved", summary+"；描述待完善："+services.ListingQualitySummary(remaining))
 			return

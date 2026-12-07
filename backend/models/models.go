@@ -61,7 +61,7 @@ type Product struct {
 	// Enhanced fields for fanucworld.com compatibility
 	WarrantyPeriod          string     `json:"warranty_period" gorm:"size:50;default:'12 months'"`
 	ConditionType           string     `json:"condition_type" gorm:"type:enum('new','refurbished','used');default:'new'"`
-	OriginCountry           string     `json:"origin_country" gorm:"size:50;default:'China'"`
+	OriginCountry           string     `json:"origin_country" gorm:"size:50;default:''"`
 	Manufacturer            string     `json:"manufacturer" gorm:"size:100"`
 	LeadTime                string     `json:"lead_time" gorm:"size:50;default:'4-5 DAYS'"`
 	MinimumOrderQuantity    int        `json:"minimum_order_quantity" gorm:"default:1"`
@@ -231,6 +231,9 @@ type ProductCreateRequest struct {
 	PartNumber       string                  `json:"part_number"`
 	WarrantyPeriod   string                  `json:"warranty_period"`
 	LeadTime         string                  `json:"lead_time"`
+	OriginCountry    string                  `json:"origin_country"`
+	TechnicalSpecs   string                  `json:"technical_specs"`
+	DatasheetURL     string                  `json:"datasheet_url"`
 	CategoryID       uint                    `json:"category_id" binding:"required"`
 	IsActive         bool                    `json:"is_active"`
 	IsFeatured       bool                    `json:"is_featured"`

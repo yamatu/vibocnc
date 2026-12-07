@@ -714,8 +714,8 @@ func (poc *ProductOptimizationController) enhanceProductContent(product *models.
 		}
 	}
 
-	if product.OriginCountry == "" {
-		updateData["origin_country"] = "China"
+	if resolvedOrigin := services.ResolveProductOriginCountry(product.OriginCountry, brand); resolvedOrigin != "" && resolvedOrigin != product.OriginCountry {
+		updateData["origin_country"] = resolvedOrigin
 		contentUpdated = true
 	}
 

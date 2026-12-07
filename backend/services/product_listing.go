@@ -23,6 +23,9 @@ type ProductListingRecord struct {
 	PartNumber       string   `json:"part_number"`
 	WarrantyPeriod   string   `json:"warranty_period"`
 	LeadTime         string   `json:"lead_time"`
+	OriginCountry    string   `json:"origin_country,omitempty"`
+	TechnicalSpecs   string   `json:"technical_specs,omitempty"`
+	DatasheetURL     string   `json:"datasheet_url,omitempty"`
 	WeightKg         *float64 `json:"weight_kg,omitempty"`
 	ShortDescription string   `json:"short_description"`
 	Description      string   `json:"description"`

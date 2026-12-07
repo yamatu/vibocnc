@@ -124,6 +124,11 @@ func createProductFromRequest(db *gorm.DB, req models.ProductCreateRequest, allo
 		return count > 0
 	})
 
+	resolvedOrigin := ResolveProductOriginCountry(req.OriginCountry, req.Brand)
+	specsJSON := strings.TrimSpace(req.TechnicalSpecs)
+	if specsJSON == "" {
+		specsJSON = "{}"
+	}
 	product := models.Product{
 		SKU:              req.SKU,
 		Name:             req.Name,
@@ -140,6 +145,9 @@ func createProductFromRequest(db *gorm.DB, req models.ProductCreateRequest, allo
 		PartNumber:       req.PartNumber,
 		WarrantyPeriod:   req.WarrantyPeriod,
 		LeadTime:         req.LeadTime,
+		OriginCountry:    resolvedOrigin,
+		TechnicalSpecs:   specsJSON,
+		DatasheetURL:     strings.TrimSpace(req.DatasheetURL),
 		CategoryID:       req.CategoryID,
 		IsActive:         req.IsActive,
 		IsFeatured:       req.IsFeatured,
@@ -155,7 +163,7 @@ func createProductFromRequest(db *gorm.DB, req models.ProductCreateRequest, allo
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to start transaction", Err: tx.Error}
 	}
 
-	if err := tx.Select("SKU", "Name", "Slug", "ShortDescription", "Description", "Price", "ComparePrice", "StockQuantity", "Weight", "Dimensions", "Brand", "Model", "PartNumber", "WarrantyPeriod", "LeadTime", "CategoryID", "IsActive", "IsFeatured", "MetaTitle", "MetaDescription", "MetaKeywords", "DisableAutoSEO", "ImageURLs").Create(&product).Error; err != nil {
+	if err := tx.Select("SKU", "Name", "Slug", "ShortDescription", "Description", "Price", "ComparePrice", "StockQuantity", "Weight", "Dimensions", "Brand", "Model", "PartNumber", "WarrantyPeriod", "LeadTime", "OriginCountry", "TechnicalSpecs", "DatasheetURL", "CategoryID", "IsActive", "IsFeatured", "MetaTitle", "MetaDescription", "MetaKeywords", "DisableAutoSEO", "ImageURLs").Create(&product).Error; err != nil {
 		tx.Rollback()
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to create product", Err: err}
 	}
@@ -202,7 +210,7 @@ func createProductFromRequest(db *gorm.DB, req models.ProductCreateRequest, allo
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to commit product", Err: err}
 	}
 
-	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
+	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,warranty_period,lead_time,origin_country,technical_specs,datasheet_url,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to load created product", Err: err}
 	}
 
@@ -219,7 +227,7 @@ func UpdateProductFromRequest(db *gorm.DB, productID uint, req models.ProductCre
 	}
 
 	var product models.Product
-	if err := db.Select("id,sku,name,slug,image_urls").First(&product, productID).Error; err != nil {
+	if err := db.Select("id,sku,name,slug,image_urls,origin_country,technical_specs,datasheet_url").First(&product, productID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, &ProductUpsertError{Code: "product_not_found", Message: "Product not found", Err: err}
 		}
@@ -264,6 +272,17 @@ func UpdateProductFromRequest(db *gorm.DB, productID uint, req models.ProductCre
 	product.PartNumber = req.PartNumber
 	product.WarrantyPeriod = req.WarrantyPeriod
 	product.LeadTime = req.LeadTime
+	if strings.TrimSpace(req.OriginCountry) != "" {
+		product.OriginCountry = strings.TrimSpace(req.OriginCountry)
+	} else {
+		product.OriginCountry = ResolveProductOriginCountry(product.OriginCountry, req.Brand)
+	}
+	if strings.TrimSpace(req.TechnicalSpecs) != "" {
+		product.TechnicalSpecs = strings.TrimSpace(req.TechnicalSpecs)
+	}
+	if strings.TrimSpace(req.DatasheetURL) != "" {
+		product.DatasheetURL = strings.TrimSpace(req.DatasheetURL)
+	}
 	product.CategoryID = req.CategoryID
 	product.IsActive = req.IsActive
 	product.IsFeatured = req.IsFeatured
@@ -280,11 +299,11 @@ func UpdateProductFromRequest(db *gorm.DB, productID uint, req models.ProductCre
 
 	rawSQL := `UPDATE products SET
 		sku=?, name=?, slug=?, short_description=?, description=?, price=?, compare_price=?, stock_quantity=?, weight=?, dimensions=?,
-		brand=?, model=?, part_number=?, warranty_period=?, lead_time=?, category_id=?, is_active=?, is_featured=?, meta_title=?, meta_description=?, meta_keywords=?, disable_auto_seo=?, image_urls=?
+		brand=?, model=?, part_number=?, warranty_period=?, lead_time=?, origin_country=?, technical_specs=?, datasheet_url=?, category_id=?, is_active=?, is_featured=?, meta_title=?, meta_description=?, meta_keywords=?, disable_auto_seo=?, image_urls=?
 		WHERE id=?`
 	if err := tx.Exec(rawSQL,
 		product.SKU, product.Name, product.Slug, product.ShortDescription, product.Description, product.Price, product.ComparePrice, product.StockQuantity, product.Weight, product.Dimensions,
-		product.Brand, product.Model, product.PartNumber, product.WarrantyPeriod, product.LeadTime, product.CategoryID, product.IsActive, product.IsFeatured, product.MetaTitle, product.MetaDescription, product.MetaKeywords, product.DisableAutoSEO, product.ImageURLs,
+		product.Brand, product.Model, product.PartNumber, product.WarrantyPeriod, product.LeadTime, product.OriginCountry, product.TechnicalSpecs, product.DatasheetURL, product.CategoryID, product.IsActive, product.IsFeatured, product.MetaTitle, product.MetaDescription, product.MetaKeywords, product.DisableAutoSEO, product.ImageURLs,
 		product.ID,
 	).Error; err != nil {
 		tx.Rollback()
@@ -341,7 +360,7 @@ func UpdateProductFromRequest(db *gorm.DB, productID uint, req models.ProductCre
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to commit product", Err: err}
 	}
 
-	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
+	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,warranty_period,lead_time,origin_country,technical_specs,datasheet_url,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
 		return nil, &ProductUpsertError{Code: "db_error", Message: "Failed to load updated product", Err: err}
 	}
 

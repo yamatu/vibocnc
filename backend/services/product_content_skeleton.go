@@ -69,7 +69,7 @@ func KnownTechnicalSpecs(product *models.Product, policy models.CommercePolicySe
 		add("Weight", fmt.Sprintf("%s kg", trimTrailingZero(fmt.Sprintf("%.2f", *product.Weight))))
 	}
 	add("Dimensions", strings.TrimSpace(product.Dimensions))
-	add("Country of origin", strings.TrimSpace(product.OriginCountry))
+	add("Country of origin", ResolveProductOriginCountry(product.OriginCountry, product.Brand))
 	add("Minimum order quantity", fmt.Sprintf("%d", product.MinimumOrderQuantity))
 	add("Warranty", firstNonEmpty(product.WarrantyPeriod, policy.DefaultWarrantyPeriod))
 	add("Lead time", firstNonEmpty(product.LeadTime, policy.DefaultLeadTime))

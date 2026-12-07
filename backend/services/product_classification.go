@@ -71,7 +71,9 @@ func isClassificationBrandAllowed(brandKey, rule string) bool {
 		return strings.TrimSpace(brandKey) != "" && !strings.EqualFold(strings.TrimSpace(brandKey), "unknown")
 	}
 	switch NormalizeBrandKey(brandKey) {
-	case "fanuc", "mitsubishi", "siemens", "abb", "allen-bradley", "omron", "sick", "tamagawa", "fluke", "schneider", "yaskawa", "panasonic", "keyence", "delta", "bosch-rexroth", "huawei":
+	case "fanuc", "mitsubishi", "siemens", "abb", "allen-bradley", "omron", "sick", "tamagawa", "fluke", "schneider", "yaskawa", "panasonic", "keyence", "delta", "bosch-rexroth", "huawei",
+		"heidenhain", "lenze", "danfoss",
+		"honeywell", "generalelectric", "festo", "balluff", "phoenixcontact", "turck", "parkerhannifin", "vickers", "bentlynevada", "eaton", "cutlerhammer", "leuze", "ifm", "pepperlfuchs", "beckhoff", "br", "pilz", "yokogawa", "fujielectric", "kollmorgen":
 		return true
 	default:
 		return false
@@ -790,6 +792,65 @@ func NormalizeBrandKey(brand string) string {
 		return "lenze"
 	case "danfoss", "danfossas", "danfossdrives", "vlt":
 		return "danfoss"
+	case "honeywell", "honeywellinternational", "honeywellprocess", "honeywellsensing":
+		return "honeywell"
+	case "festo", "festoag", "festose":
+		return "festo"
+	case "balluff", "balluffgmbh":
+		return "balluff"
+	case "phoenixcontact", "phoenix":
+		return "phoenixcontact"
+	case "turck", "hansTurck", "hansturck", "turckgmbh", "banner":
+		if key == "banner" {
+			return "banner"
+		}
+		return "turck"
+	case "parker", "parkerhannifin":
+		return "parkerhannifin"
+	case "vickers":
+		return "vickers"
+	case "bentlynevada", "bently", "bhbentlynevada":
+		return "bentlynevada"
+	case "eaton", "eatonmoeller", "moeller":
+		return "eaton"
+	case "cutlerhammer", "eatoncutlerhammer":
+		return "cutlerhammer"
+	case "ge", "generalelectric", "geautomation", "geindustrial", "geintelligentplatforms", "gepower", "geenergy":
+		return "generalelectric"
+	case "leuze", "leuzeelectronic":
+		return "leuze"
+	case "ifm", "ifmelectronic", "ifmefector":
+		return "ifm"
+	case "pepperl+fuchs", "pepperlfuchs", "p+f", "pf":
+		return "pepperlfuchs"
+	case "beckhoff", "beckhoffautomation":
+		return "beckhoff"
+	case "b&r", "br", "brautomation", "berneckerrainer":
+		return "br"
+	case "pilz", "pilzgmbh":
+		return "pilz"
+	case "yokogawa", "yokogawaelectric":
+		return "yokogawa"
+	case "fuji", "fujielectric", "fujielectricco":
+		return "fujielectric"
+	case "kollmorgen", "danaherkollmorgen":
+		return "kollmorgen"
+	case "huawei":
+		return "huawei"
+	case "emerson", "emersonautomation", "emersonprocess":
+		return "emerson"
+	case "sew", "seweurodrive":
+		return "seweurodrive"
+	case "wago":
+		return "wago"
+	case "weidmuller", "weidmueller":
+		return "weidmuller"
+	case "smc", "smcpneumatics", "smccorporation":
+		return "smc"
+	case "endress+hauser", "endresshauser", "e+h":
+		return "endresshauser"
+	case "lselectric", "lsis":
+		return "lselectric"
 	default:
 		return key
 	}
@@ -835,6 +896,62 @@ func CanonicalBrandName(brand string) string {
 		return "Lenze"
 	case "danfoss":
 		return "Danfoss"
+	case "honeywell":
+		return "Honeywell"
+	case "festo":
+		return "Festo"
+	case "balluff":
+		return "Balluff"
+	case "phoenixcontact":
+		return "Phoenix Contact"
+	case "turck":
+		return "Turck"
+	case "parkerhannifin":
+		return "Parker Hannifin"
+	case "vickers":
+		return "Vickers"
+	case "bentlynevada":
+		return "Bently Nevada"
+	case "eaton":
+		return "Eaton"
+	case "cutlerhammer":
+		return "Cutler-Hammer"
+	case "generalelectric":
+		return "General Electric"
+	case "leuze":
+		return "Leuze"
+	case "ifm":
+		return "ifm"
+	case "pepperlfuchs":
+		return "Pepperl+Fuchs"
+	case "beckhoff":
+		return "Beckhoff"
+	case "br":
+		return "B&R"
+	case "pilz":
+		return "Pilz"
+	case "yokogawa":
+		return "Yokogawa"
+	case "fujielectric":
+		return "Fuji Electric"
+	case "kollmorgen":
+		return "Kollmorgen"
+	case "huawei":
+		return "Huawei"
+	case "emerson":
+		return "Emerson"
+	case "seweurodrive":
+		return "SEW-Eurodrive"
+	case "wago":
+		return "WAGO"
+	case "weidmuller":
+		return "Weidmuller"
+	case "smc":
+		return "SMC"
+	case "endresshauser":
+		return "Endress+Hauser"
+	case "lselectric":
+		return "LS Electric"
 	default:
 		return strings.TrimSpace(brand)
 	}
@@ -845,6 +962,10 @@ var knownBrandKeys = []string{
 	"fanuc", "mitsubishi", "siemens", "abb", "allen-bradley", "omron", "sick",
 	"tamagawa", "fluke", "schneider", "yaskawa", "panasonic", "keyence", "delta",
 	"bosch-rexroth", "heidenhain", "lenze", "danfoss",
+	"honeywell", "generalelectric", "festo", "balluff", "phoenixcontact",
+	"turck", "parkerhannifin", "vickers", "bentlynevada", "eaton", "cutlerhammer",
+	"leuze", "ifm", "pepperlfuchs", "beckhoff", "br", "pilz", "yokogawa",
+	"fujielectric", "kollmorgen",
 }
 
 // KnownBrandDisplayNames lists the canonical display name of every brand the
@@ -896,37 +1017,38 @@ func InferProductCategory(brand string, model string) ProductCategoryInference {
 			brandKey = inferredBrand
 		}
 	}
+	var inference ProductCategoryInference
 	switch brandKey {
 	case "fanuc":
-		return inferFanucCategoryInference(model)
+		inference = inferFanucCategoryInference(model)
 	case "mitsubishi":
-		return inferMitsubishiCategoryInference(model)
+		inference = inferMitsubishiCategoryInference(model)
 	case "siemens":
-		return inferSiemensCategoryInference(model)
+		inference = inferSiemensCategoryInference(model)
 	case "abb":
-		return inferABBCategoryInference(model)
+		inference = inferABBCategoryInference(model)
 	case "allen-bradley":
-		return inferAllenBradleyCategoryInference(model)
+		inference = inferAllenBradleyCategoryInference(model)
 	case "omron":
-		return inferOmronCategoryInference(model)
+		inference = inferOmronCategoryInference(model)
 	case "sick":
-		return inferSICKCategoryInference(model)
+		inference = inferSICKCategoryInference(model)
 	case "tamagawa":
-		return inferTamagawaCategoryInference(model)
+		inference = inferTamagawaCategoryInference(model)
 	case "fluke":
-		return inferFlukeCategoryInference(model)
+		inference = inferFlukeCategoryInference(model)
 	case "heidenhain":
-		return inferHeidenhainCategoryInference(model)
+		inference = inferHeidenhainCategoryInference(model)
 	case "lenze":
-		return inferLenzeCategoryInference(model)
+		inference = inferLenzeCategoryInference(model)
 	case "danfoss":
-		return inferDanfossCategoryInference(model)
+		inference = inferDanfossCategoryInference(model)
 	case "yaskawa":
-		return inferYaskawaCategoryInference(model)
+		inference = inferYaskawaCategoryInference(model)
 	case "schneider":
-		return inferSchneiderCategoryInference(model)
+		inference = inferSchneiderCategoryInference(model)
 	default:
-		inference := inferGenericCategoryInference(brand, model)
+		inference = inferGenericCategoryInference(brand, model)
 		if brandKey == "" || brandKey == "unknown" {
 			// Keep inferred-brand evidence visible in diagnostics, while still
 			// refusing a generic fallback when no model rule is known.
@@ -936,8 +1058,21 @@ func InferProductCategory(brand string, model string) ProductCategoryInference {
 				inference.MatchRule = "inferred-brand:" + inference.MatchRule
 			}
 		}
-		return inference
 	}
+
+	if strings.Contains(strings.ToLower(inference.MatchRule), "fallback") || !isConfirmedInference(inference) {
+		if decoded := DecodeCatalogNumber(brand, model); decoded.Confirmed {
+			return ProductCategoryInference{
+				BrandKey:     decoded.BrandKey,
+				BrandName:    decoded.BrandName,
+				PartType:     decoded.PartType,
+				CategorySlug: decoded.CategorySlug,
+				ModelFamily:  decoded.Series,
+				MatchRule:    decoded.MatchRule,
+			}
+		}
+	}
+	return inference
 }
 
 func inferBrandKeyFromModel(model string) string {

@@ -72,3 +72,30 @@ func (cc *CategoryController) ApplyCategoryCleanup(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Category cleanup completed", Data: result})
 }
+
+// ReclassifyCategoriesByRules previews or applies deterministic OEM catalog
+// part-number rule reclassification for products currently sitting in noisy
+// "Other Parts" / root buckets.
+func (cc *CategoryController) ReclassifyCategoriesByRules(c *gin.Context) {
+	var req services.RuleReclassifyRequest
+	if err := c.ShouldBindJSON(&req); err != nil && err.Error() != "EOF" {
+		c.JSON(http.StatusBadRequest, models.APIResponse{Success: false, Message: "Invalid rule reclassification request", Error: err.Error()})
+		return
+	}
+	db := config.GetDB()
+	if db == nil {
+		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database connection failed"})
+		return
+	}
+	result, err := services.ReclassifyProductsByCatalogRules(db, req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Rule reclassification failed", Error: err.Error()})
+		return
+	}
+	if req.Apply && result.Moved > 0 {
+		services.InvalidatePublicCaches(c.Request.Context(), "category:reclassify-by-rules", []string{"/categories", "/products", "/"})
+		services.TriggerNextRevalidate(nil, []string{"/categories", "/products", "/"}, true)
+		invalidateAISEOCategoryReferences()
+	}
+	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Rule reclassification completed", Data: result})
+}

@@ -80,10 +80,12 @@ type aliMailCreateMessageRequest struct {
 }
 
 type aliMailMessageResponse struct {
-	ID      string `json:"id"`
-	Message string `json:"message"`
-	Code    string `json:"code"`
-	Request string `json:"requestId"`
+	ID               string `json:"id"`
+	Message          string `json:"message"`
+	Code             string `json:"code"`
+	DetailErrorCode  string `json:"detailErrorCode"`
+	DeveloperMessage string `json:"developerMessage"`
+	Request          string `json:"requestId"`
 }
 
 type aliMailCreateMessageResponse struct {
@@ -249,15 +251,51 @@ func (c *AliMailClient) SendDraft(ctx context.Context, accountEmail, messageID s
 
 		var out aliMailMessageResponse
 		_ = json.Unmarshal(body, &out)
+		if isPermanentAliMailError(out) {
+			return fmt.Errorf("alimail send draft failed: status=%d code=%s detail=%s message=%s request_id=%s", status, out.Code, firstNonEmpty(out.DetailErrorCode, out.DeveloperMessage), firstNonEmpty(out.DeveloperMessage, out.Message, string(body)), out.Request)
+		}
 		if isRetryableAliMailSendStatus(status) && attempt < aliMailSendRetryLimit {
 			if err := waitAliMailRetry(ctx, attempt); err != nil {
 				return err
 			}
 			continue
 		}
-		return fmt.Errorf("alimail send draft failed: status=%d code=%s message=%s request_id=%s", status, out.Code, firstNonEmpty(out.Message, string(body)), out.Request)
+		return fmt.Errorf("alimail send draft failed: status=%d code=%s message=%s request_id=%s", status, out.Code, firstNonEmpty(out.DeveloperMessage, out.Message, string(body)), out.Request)
 	}
 	return errors.New("alimail send draft failed: retry limit exceeded")
+}
+
+func isPermanentAliMailError(out aliMailMessageResponse) bool {
+	combined := strings.ToUpper(strings.TrimSpace(out.Code + " " + out.DetailErrorCode + " " + out.DeveloperMessage + " " + out.Message))
+	if combined == "" {
+		return false
+	}
+	return strings.Contains(combined, "MA_ERR_INVALID_ACCOUNT") ||
+		strings.Contains(combined, "INVALID_ACCOUNT") ||
+		strings.Contains(combined, "CAN NOT BE FOUND") ||
+		strings.Contains(combined, "DOES NOT EXIST")
+}
+
+func (c *AliMailClient) DeleteDraft(ctx context.Context, accountEmail, messageID string) error {
+	token, err := c.getAccessToken(ctx)
+	if err != nil {
+		return err
+	}
+	path := fmt.Sprintf("%s/v2/users/%s/messages/%s", c.Endpoint, url.PathEscape(strings.TrimSpace(accountEmail)), url.PathEscape(strings.TrimSpace(messageID)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	body, status, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	if status >= 200 && status < 300 || status == http.StatusNotFound {
+		return nil
+	}
+	return fmt.Errorf("alimail delete draft failed: status=%d body=%s", status, strings.TrimSpace(string(body)))
 }
 
 func isRetryableAliMailSendStatus(status int) bool {
@@ -501,7 +539,8 @@ func sendAliMailEmail(s *models.EmailSetting, opts EmailSendOptions) error {
 		return err
 	}
 	if err := client.SendDraft(ctx, accountEmail, draftID); err != nil {
-		return fmt.Errorf("alimail draft %s: %w", draftID, err)
+		_ = client.DeleteDraft(ctx, accountEmail, draftID)
+		return fmt.Errorf("alimail send to %s (draft %s): %w", strings.TrimSpace(opts.To), draftID, err)
 	}
 	return nil
 }

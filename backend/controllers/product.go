@@ -1219,7 +1219,7 @@ func (pc *ProductController) CreateProduct(c *gin.Context) {
 		services.SubmitProductURLBestEffort(ctx, db, sku)
 	}(product.SKU)
 
-	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
+	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,warranty_period,lead_time,origin_country,technical_specs,datasheet_url,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Product created but failed to load result", Error: err.Error()})
 		return
 	}
@@ -1289,7 +1289,7 @@ func (pc *ProductController) UpdateProduct(c *gin.Context) {
 		services.SubmitProductURLBestEffort(ctx, db, sku)
 	}(product.SKU)
 
-	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
+	if err := db.Select("id,sku,name,slug,short_description,description,price,compare_price,stock_quantity,weight,dimensions,brand,model,part_number,warranty_period,lead_time,origin_country,technical_specs,datasheet_url,category_id,is_active,is_featured,meta_title,meta_description,meta_keywords,disable_auto_seo,image_urls,created_at,updated_at").Preload("Category").First(&product, product.ID).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Product updated but failed to load result", Error: err.Error()})
 		return
 	}

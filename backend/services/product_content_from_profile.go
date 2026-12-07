@@ -243,7 +243,7 @@ func profileComplianceParagraph(catalog ProfileContentCatalog, policy models.Com
 	if value := strings.TrimSpace(catalog.Condition); value != "" {
 		parts = append(parts, "Condition: "+value+".")
 	}
-	if value := strings.TrimSpace(catalog.OriginCountry); value != "" {
+	if value := ResolveProductOriginCountry(catalog.OriginCountry, ""); value != "" {
 		parts = append(parts, "Origin: "+value+".")
 	}
 	if value := strings.TrimSpace(catalog.DatasheetURL); value != "" {

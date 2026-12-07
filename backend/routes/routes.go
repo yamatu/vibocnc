@@ -70,6 +70,7 @@ func SetupRoutes(r *gin.Engine) {
 	reviewController := &controllers.ReviewController{}
 	homepageDraftController := &controllers.HomepageDraftController{}
 	turnstileController := &controllers.TurnstileController{}
+	googleLoginSettingsController := &controllers.GoogleLoginSettingsController{}
 	// eBay drafts are never auto-imported. AI optimization queues a proposal;
 	// the administrator explicitly approves the final product import.
 	services.StartProductCatalogImportDaemon(db)
@@ -271,6 +272,7 @@ func SetupRoutes(r *gin.Engine) {
 				categories.DELETE("/:id", middleware.AdminOnly(), categoryController.DeleteCategory)
 				categories.POST("/cleanup/preview", middleware.AdminOnly(), categoryController.PreviewCategoryCleanup)
 				categories.POST("/cleanup/apply", middleware.AdminOnly(), categoryController.ApplyCategoryCleanup)
+				categories.POST("/reclassify-by-rules", middleware.AdminOnly(), categoryController.ReclassifyCategoriesByRules)
 			}
 
 			// Product management (admin and editor access)
@@ -614,6 +616,15 @@ func SetupRoutes(r *gin.Engine) {
 				turnstile.POST("/test", turnstileController.TestSettings)
 			}
 
+			// Google sign-in credentials (admin only)
+			googleLogin := admin.Group("/google-login")
+			googleLogin.Use(middleware.AdminOnly())
+			{
+				googleLogin.GET("/settings", googleLoginSettingsController.GetSettings)
+				googleLogin.PUT("/settings", googleLoginSettingsController.UpdateSettings)
+				googleLogin.POST("/test", googleLoginSettingsController.TestSettings)
+			}
+
 			// Product review moderation (editor/admin; deletion admin only)
 			reviews := admin.Group("/reviews")
 			reviews.Use(middleware.EditorOrAdmin())
@@ -788,6 +799,10 @@ func SetupRoutes(r *gin.Engine) {
 			customer.POST("/register", middleware.IPRateLimit("customer_register", 10, time.Hour), customerController.Register)
 			customer.POST("/login", middleware.IPRateLimit("customer_login", 20, 15*time.Minute), customerController.Login)
 			customer.POST("/logout", customerController.Logout)
+			// Google sign-in / sign-up (OAuth authorization-code flow)
+			customer.GET("/google/config", customerController.GoogleConfig)
+			customer.GET("/google/start", middleware.IPRateLimit("customer_google_start", 30, 15*time.Minute), customerController.GoogleStart)
+			customer.GET("/google/callback", middleware.IPRateLimit("customer_google_callback", 30, 15*time.Minute), customerController.GoogleCallback)
 			customer.POST("/password-reset/request", middleware.IPRateLimit("customer_pwreset_request", 5, time.Hour), customerController.RequestPasswordReset)
 			customer.POST("/password-reset/confirm", middleware.IPRateLimit("customer_pwreset_confirm", 10, time.Hour), customerController.ConfirmPasswordReset)
 

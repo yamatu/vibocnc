@@ -131,6 +131,11 @@ services:
       JWT_EXPIRES_HOURS: ${JWT_EXPIRES_HOURS:-24}
       CUSTOMER_JWT_EXPIRES_HOURS: ${CUSTOMER_JWT_EXPIRES_HOURS:-168}
 
+      # Google 登录（客户前台）。留空则不显示 Google 按钮。
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-https://vibocnc.com/api/v1/customer/google/callback}
+
       # 是否自动迁移（生产环境建议配合备份谨慎开启）
       DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-true}
 
