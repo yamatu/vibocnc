@@ -141,7 +141,6 @@ function AdminProductsContent() {
   const [customSelectCount, setCustomSelectCount] = useState('');
   const [selectingCustomCount, setSelectingCustomCount] = useState(false);
   const [showAIListingModal, setShowAIListingModal] = useState(false);
-  const [automaticDescriptions, setAutomaticDescriptions] = useState(false);
   const [showListingImport, setShowListingImport] = useState(false);
   const [activeAISEOJob, setActiveAISEOJob] = useState<AIAgentSEOJob | null>(null);
   const [isPausingAISEOJob, setIsPausingAISEOJob] = useState(false);
@@ -1711,21 +1710,10 @@ function AdminProductsContent() {
 
               <button
                 type="button"
-                onClick={() => { setAutomaticDescriptions(true); setShowAIListingModal(true); }}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg shadow-sm disabled:opacity-50"
-                disabled={totalProducts === 0}
-                title={locale === 'zh' ? '默认处理当前筛选的全部商品，逐个重写描述并直接保存，无需人工审核' : 'Rewrite all filtered product descriptions and save automatically'}
-              >
-                <SparklesIcon className="h-4 w-4 mr-2" />
-                {locale === 'zh' ? '自动重写全部描述' : 'Auto-rewrite all descriptions'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setAutomaticDescriptions(false); setShowAIListingModal(true); }}
+                onClick={() => setShowAIListingModal(true)}
                 className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={totalProducts === 0}
-                title={locale === 'zh' ? '独立检测描述与技术参数，支持描述、SEO、参数研究及分类优化' : 'Check listings and rewrite only incomplete or weak ones in the fixed format'}
+                title={locale === 'zh' ? '统一 AI 优化：支持自动重写、描述、SEO、Datasheets.com 与联网参数研究及分类优化' : 'Unified AI Optimize: descriptions, SEO, Datasheets.com + web research, and category classification'}
               >
                 <SparklesIcon className="h-4 w-4 mr-2" />
                 {selectAllResults
@@ -2397,7 +2385,6 @@ function AdminProductsContent() {
       </div>
       <AIListingJobModal
         open={showAIListingModal}
-        automatic={automaticDescriptions}
         locale={locale}
         isAdmin={isAdmin}
         selectedIds={selectedIds}

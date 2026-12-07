@@ -55,12 +55,12 @@ export default function AIListingAssist({ locale, productId, getCurrent, onApply
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-violet-900">
             <SparklesIcon className="h-4 w-4" />
-            {zh ? 'AI 智能优化（识别型号 + 联网检索）' : 'AI smart optimize (identify + web research)'}
+            {zh ? 'AI 智能优化（型号解码 + 规格书 + 联网检索）' : 'AI smart optimize (catalog rules + Datasheets + web)'}
           </h3>
           <p className="mt-1 text-xs leading-5 text-violet-800">
             {zh
-              ? '根据当前名称 / SKU / 型号联网检索资料，按固定格式重写名称、型号、零件号、描述、SEO，并按「品牌 > 品牌类目 > 产品类型」匹配或创建分类。价格与库存不会改动。'
-              : 'Researches the part online and rewrites name, model, part number, description and SEO in the fixed format, matching or creating the Brand > product line > product type category. Price and stock are untouched.'}
+              ? '自动联合原厂型号规则解码、Datasheets.com 规格库与联网搜索，重写高质量 SEO 名称/描述/Meta，补全原产国与技术参数，并匹配或创建分类。价格与库存不会改动。'
+              : 'Combines OEM catalog rules, Datasheets.com lookup, and live web search to optimize SEO copy, origin country, technical specs, and Brand > line > type category. Price and stock are untouched.'}
           </p>
         </div>
         <button
@@ -76,7 +76,7 @@ export default function AIListingAssist({ locale, productId, getCurrent, onApply
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-violet-900">
         <label className="inline-flex items-center gap-1.5">
           <input type="checkbox" checked={useWebSearch} onChange={(event) => setUseWebSearch(event.target.checked)} className="rounded border-violet-300 text-violet-600 focus:ring-violet-500" />
-          {zh ? '联网检索型号资料' : 'Web research'}
+          {zh ? '联网 + Datasheets.com 检索型号资料' : 'Web & Datasheets.com research'}
         </label>
         <label className="inline-flex items-center gap-1.5">
           <input type="checkbox" checked={createCategory} onChange={(event) => setCreateCategory(event.target.checked)} className="rounded border-violet-300 text-violet-600 focus:ring-violet-500" />

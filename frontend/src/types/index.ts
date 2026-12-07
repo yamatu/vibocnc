@@ -692,6 +692,9 @@ export interface ProductCreateRequest {
   part_number: string;
   warranty_period?: string;
   lead_time?: string;
+  origin_country?: string;
+  technical_specs?: string;
+  datasheet_url?: string;
   category_id: number;
   is_active: boolean;
   is_featured: boolean;

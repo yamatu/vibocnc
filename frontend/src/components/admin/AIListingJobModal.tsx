@@ -129,8 +129,8 @@ export default function AIListingJobModal({ open, locale, isAdmin, selectedIds, 
             <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900"><SparklesIcon className="h-5 w-5 text-violet-600" />{zh ? 'AI 智能优化' : 'AI smart optimization'}</h2>
             <p className="mt-1 text-sm text-gray-600">
               {zh
-                ? '自动重写模式会逐个生成 Markdown 长短描述并直接保存，无需人工审核。已有技术参数自动入表，缺参时自动检索资料。'
-                : 'Automatic mode rewrites and saves Markdown descriptions sequentially, including saved parameters and sourced research when needed. No manual review.'}
+                ? '统一整合原厂型号规则解码、Datasheets.com 规格检索与联网搜索，自动补全原产地、技术参数与高质量 SEO 文案及分类。'
+                : 'Unified pipeline combining OEM catalog decoding, Datasheets.com lookup, and live web search to optimize SEO copy, origin country, specs, and categories.'}
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={starting} className="rounded-md p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-50" aria-label={zh ? '关闭' : 'Close'}><XMarkIcon className="h-5 w-5" /></button>
@@ -190,7 +190,7 @@ export default function AIListingJobModal({ open, locale, isAdmin, selectedIds, 
             {(mode === 'full' || mode === 'category' || mode === 'seo') && <>
             <label className="flex items-start gap-2">
               <input type="checkbox" checked={useWebSearch} onChange={(event) => setUseWebSearch(event.target.checked)} className="mt-0.5 rounded border-gray-300 text-violet-600" />
-              <span>{zh ? '按型号/零件号联网检索资料' : 'Research the part number online'}</span>
+              <span>{zh ? '联网 + Datasheets.com + 原厂型号规则联合检索' : 'Research online via Web + Datasheets.com + OEM rules'}</span>
             </label>
             {mode !== 'seo' && <>
             <label className="flex items-start gap-2">

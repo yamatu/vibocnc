@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -10,6 +10,8 @@ import Link from 'next/link';
 import { toast } from 'react-hot-toast';
 import { useCustomer } from '@/store/customer.store';
 import Layout from '@/components/layout/Layout';
+import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
+import { authUtils } from '@/lib/api';
 import { LockClosedIcon, EnvelopeIcon } from '@heroicons/react/24/outline';
 
 const loginSchema = yup.object({
@@ -22,9 +24,13 @@ type LoginFormData = yup.InferType<typeof loginSchema>;
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const returnUrl = searchParams.get('returnUrl') || '/account';
+  const rawReturnUrl = searchParams.get('returnUrl') || '/account';
+  const returnUrl = rawReturnUrl.startsWith('/') && !rawReturnUrl.startsWith('//') ? rawReturnUrl : '/account';
+  const googleStatus = searchParams.get('google');
+  const googleError = searchParams.get('google_error');
+  const googleHandled = useRef(false);
 
-  const { login, isLoading, isAuthenticated } = useCustomer();
+  const { login, isLoading, isAuthenticated, checkAuth } = useCustomer();
 
   const {
     register,
@@ -34,9 +40,33 @@ function LoginForm() {
     resolver: yupResolver(loginSchema),
   });
 
+  // Returning from Google: the backend already set the HttpOnly session
+  // cookie, so mark the client-side session and load the profile.
+  useEffect(() => {
+    if (googleHandled.current) return;
+    if (googleStatus === 'success') {
+      googleHandled.current = true;
+      authUtils.setCustomerToken('');
+      void checkAuth().then(() => {
+        toast.success('Signed in with Google');
+      });
+    } else if (googleError) {
+      googleHandled.current = true;
+      const messages: Record<string, string> = {
+        cancelled: 'Google sign-in was cancelled.',
+        account_inactive: 'This account is inactive. Please contact us.',
+        email_unverified: 'Your Google email address is not verified.',
+        not_configured: 'Google sign-in is not available right now.',
+        state: 'Google sign-in expired. Please try again.',
+      };
+      toast.error(messages[googleError] || 'Google sign-in failed. Please try again.');
+      router.replace(`/login?returnUrl=${encodeURIComponent(returnUrl)}`);
+    }
+  }, [googleStatus, googleError, checkAuth, router, returnUrl]);
+
   useEffect(() => {
     if (isAuthenticated) {
-      router.push(returnUrl);
+      router.replace(returnUrl);
     }
   }, [isAuthenticated, router, returnUrl]);
 
@@ -89,6 +119,7 @@ function LoginForm() {
             </div>
 
             <div className="mt-8">
+          <GoogleAuthButton returnUrl={returnUrl} />
           <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
             {/* Email */}
             <div>

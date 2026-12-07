@@ -28,8 +28,10 @@ export default function WhatsAppButton({
     window.open(finalUrl, '_blank');
   };
 
+  // bottom-right: positioned by .fab-whatsapp (design-system.css) so it sits
+  // directly above the floating cart button.
   const positionClasses = position === 'bottom-right'
-    ? 'right-3 bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:right-6 sm:bottom-6'
+    ? 'fab-whatsapp'
     : 'left-3 bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:left-6 sm:bottom-6';
 
   return (
@@ -40,12 +42,12 @@ export default function WhatsAppButton({
           onClick={handleClick}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          className="group relative flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] shadow-2xl transition-all duration-300 hover:scale-110 hover:bg-[#20BA5A] active:scale-95 sm:h-16 sm:w-16"
+          className={`group relative flex items-center justify-center rounded-full bg-[#25D366] shadow-2xl transition-all duration-300 hover:scale-110 hover:bg-[#20BA5A] active:scale-95 ${position === 'bottom-right' ? 'fab-whatsapp-btn' : 'h-12 w-12 sm:h-16 sm:w-16'}`}
           aria-label="Chat on WhatsApp"
         >
           {/* WhatsApp Icon */}
           <svg
-            className="h-7 w-7 text-white sm:h-9 sm:w-9"
+            className="h-7 w-7 text-white"
             fill="currentColor"
             viewBox="0 0 24 24"
             xmlns="http://www.w3.org/2000/svg"
@@ -54,12 +56,12 @@ export default function WhatsAppButton({
           </svg>
 
           {/* 脉冲动画 */}
-          <span className="absolute inset-0 rounded-full bg-[#25D366] opacity-75 animate-ping"></span>
+          <span className="fab-whatsapp-pulse pointer-events-none absolute inset-0 -z-10 rounded-full bg-[#25D366]" aria-hidden="true"></span>
         </button>
 
         {/* 悬停提示文本 */}
         {isHovered && (
-          <div className="absolute right-20 bottom-4 bg-white px-4 py-2 rounded-lg shadow-lg whitespace-nowrap animate-fadeIn">
+          <div className="fab-tip absolute right-[calc(100%+0.75rem)] top-1/2 -translate-y-1/2 bg-white px-4 py-2 rounded-lg shadow-lg whitespace-nowrap">
             <p className="text-sm font-medium text-gray-900">Chat with us on WhatsApp!</p>
             <div className="absolute right-[-8px] top-1/2 transform -translate-y-1/2">
               <div className="w-0 h-0 border-t-[8px] border-t-transparent border-l-[8px] border-l-white border-b-[8px] border-b-transparent"></div>

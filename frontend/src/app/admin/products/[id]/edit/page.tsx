@@ -29,6 +29,7 @@ import {
   resolveLeadTime,
   resolveWarrantyPeriod,
 } from '@/lib/commerce-policy';
+import { resolveBrandOriginCountry } from '@/lib/brand-origin';
 import { useAdminI18n } from '@/lib/admin-i18n';
 
 interface ProductFormData extends Omit<ProductCreateRequest, 'images'> {
@@ -197,6 +198,9 @@ export default function EditProductPage() {
       setValue('part_number', product.part_number || product.sku);
       setValue('warranty_period', resolveWarrantyPeriod(product.warranty_period, effectiveCommercePolicy));
       setValue('lead_time', resolveLeadTime(product.lead_time, effectiveCommercePolicy));
+      setValue('origin_country', resolveBrandOriginCountry(product.origin_country, product.brand));
+      setValue('technical_specs', product.technical_specs || '');
+      setValue('datasheet_url', product.datasheet_url || '');
 	  setValue('translations', (product.translations || []).map((translation) => ({
 		language_code: translation.language_code,
 		name: translation.name,
@@ -315,6 +319,9 @@ export default function EditProductPage() {
 			part_number: (data.part_number || data.sku).trim(),
 			warranty_period: resolveWarrantyPeriod(data.warranty_period, effectiveCommercePolicy).trim(),
 			lead_time: resolveLeadTime(data.lead_time, effectiveCommercePolicy).trim(),
+			origin_country: resolveBrandOriginCountry(data.origin_country, data.brand).trim(),
+			technical_specs: (data.technical_specs || existing.technical_specs || '').trim(),
+			datasheet_url: (data.datasheet_url || existing.datasheet_url || '').trim(),
 			category_id: catId,
 			is_active: data.is_active,
 			is_featured: data.is_featured,
@@ -396,6 +403,9 @@ export default function EditProductPage() {
     if (listing.part_number) setValue('part_number', listing.part_number, dirty);
     if (listing.warranty_period) setValue('warranty_period', listing.warranty_period, dirty);
     if (listing.lead_time) setValue('lead_time', listing.lead_time, dirty);
+    if (listing.origin_country) setValue('origin_country', listing.origin_country, dirty);
+    if (listing.technical_specs) setValue('technical_specs', listing.technical_specs, dirty);
+    if (listing.datasheet_url) setValue('datasheet_url', listing.datasheet_url, dirty);
     if (listing.weight_kg && !(Number(watch('weight')) > 0)) setValue('weight', listing.weight_kg, dirty);
     if (listing.description) setValue('description', listing.description, dirty);
     if (listing.meta_title) setValue('meta_title', listing.meta_title, dirty);
@@ -422,18 +432,6 @@ export default function EditProductPage() {
             >
               <ArrowLeftIcon className="h-4 w-4 mr-2" />
               {t('common.back', locale === 'zh' ? '返回' : 'Back')}
-            </button>
-            {/* Datasheets.com is a read-only reference source: the button opens
-                the lookup screen scoped to this product. Nothing is written
-                without an approved spec draft. */}
-            <button
-              type="button"
-              onClick={() =>
-                router.push(`/admin/datasheets?product_id=${productId}`)
-              }
-              className="inline-flex items-center px-3 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
-            >
-              {locale === 'zh' ? '查 Datasheets.com 参数' : 'Look up on Datasheets.com'}
             </button>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{t('products.edit.title', locale === 'zh' ? '编辑产品' : 'Edit Product')}</h1>
@@ -641,6 +639,42 @@ export default function EditProductPage() {
 						type="text"
 						className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
 						placeholder={locale === 'zh' ? `例如：${FALLBACK_COMMERCE_POLICY.default_lead_time}` : `e.g., ${resolveLeadTime(undefined, effectiveCommercePolicy)}`}
+					/>
+				  </div>
+
+				  <div>
+					<label htmlFor="origin_country" className="block text-sm font-medium text-gray-700 mb-1">
+						{locale === 'zh' ? '原产国' : 'Country of Origin'}
+					</label>
+					<input
+						{...register('origin_country')}
+						type="text"
+						className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+						placeholder={locale === 'zh' ? '例如：Germany / Japan / United States' : 'e.g., Germany / Japan / United States'}
+					/>
+				  </div>
+
+				  <div>
+					<label htmlFor="datasheet_url" className="block text-sm font-medium text-gray-700 mb-1">
+						{locale === 'zh' ? '数据手册链接 (Datasheet URL)' : 'Datasheet URL'}
+					</label>
+					<input
+						{...register('datasheet_url')}
+						type="text"
+						className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+						placeholder="https://..."
+					/>
+				  </div>
+
+				  <div className="sm:col-span-2">
+					<label htmlFor="technical_specs" className="block text-sm font-medium text-gray-700 mb-1">
+						{locale === 'zh' ? '技术参数 JSON (Technical Specs)' : 'Technical Specifications (JSON)'}
+					</label>
+					<textarea
+						{...register('technical_specs')}
+						rows={3}
+						className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm font-mono text-xs focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+						placeholder='{"Series": "PowerFlex 755", "Input Voltage": "480 V AC"}'
 					/>
 				  </div>
 

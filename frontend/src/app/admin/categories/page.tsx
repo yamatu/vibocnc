@@ -32,6 +32,11 @@ export default function AdminCategoriesPage() {
   const { locale, t } = useAdminI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'roots' | 'other_parts' | 'empty' | 'hidden'>('all');
+  const [brandFilter, setBrandFilter] = useState('');
+  const [viewMode, setViewMode] = useState<'table' | 'tree'>('table');
+  const [expandedRoots, setExpandedRoots] = useState<Record<number, boolean>>({});
+  const [showHierarchyDragDrop, setShowHierarchyDragDrop] = useState(false);
   const [listPage, setListPage] = useState(1);
   const [listPageSize, setListPageSize] = useState(50);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
@@ -148,6 +153,60 @@ export default function AdminCategoriesPage() {
     return m;
   }, [categoriesData]);
 
+  // Root ancestor name per category ID (e.g. "Siemens", "ABB", "FANUC")
+  const rootNameById = useMemo(() => {
+    const roots = new Map<number, string>();
+    for (const c of categoriesData) {
+      const id = Number(c.id);
+      let curr: Category | undefined = c;
+      const seen = new Set<number>([id]);
+      while (curr?.parent_id && !seen.has(Number(curr.parent_id))) {
+        seen.add(Number(curr.parent_id));
+        const parent = categoryById.get(Number(curr.parent_id));
+        if (!parent) break;
+        curr = parent;
+      }
+      roots.set(id, curr?.name || c.name || '');
+    }
+    return roots;
+  }, [categoriesData, categoryById]);
+
+  const brandFilterOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of categoriesData) {
+      if (!c.parent_id && c.name) names.add(c.name);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, locale === 'zh' ? 'zh' : 'en'));
+  }, [categoriesData, locale]);
+
+  const taxonomyStats = useMemo(() => {
+    let roots = 0;
+    let otherParts = 0;
+    let otherPartsProducts = 0;
+    let empty = 0;
+    let hidden = 0;
+    for (const c of categoriesData) {
+      const isRoot = !c.parent_id;
+      const isOther = /other\s*parts/i.test(c.name || '');
+      const count = Number(c.product_count ?? 0);
+      if (isRoot) roots++;
+      if (isOther) {
+        otherParts++;
+        otherPartsProducts += count;
+      }
+      if (count === 0) empty++;
+      if (!c.is_active) hidden++;
+    }
+    return {
+      total: categoriesData.length,
+      roots,
+      otherParts,
+      otherPartsProducts,
+      empty,
+      hidden,
+    };
+  }, [categoriesData]);
+
   const sortedCategories = useMemo(() => {
     const list = Array.isArray(categoriesData) ? [...categoriesData] : [];
     list.sort((a: Category, b: Category) => {
@@ -172,9 +231,34 @@ export default function AdminCategoriesPage() {
         statusFilter === 'all' ||
         (statusFilter === 'active' && category.is_active) ||
         (statusFilter === 'inactive' && !category.is_active);
-      return matchesSearch && matchesStatus;
+      const rootName = rootNameById.get(Number(category.id)) || '';
+      const matchesBrand = !brandFilter || rootName === brandFilter;
+      const count = Number(category.product_count ?? 0);
+      const matchesQuick =
+        quickFilter === 'all' ||
+        (quickFilter === 'roots' && !category.parent_id) ||
+        (quickFilter === 'other_parts' && /other\s*parts/i.test(category.name || '')) ||
+        (quickFilter === 'empty' && count === 0) ||
+        (quickFilter === 'hidden' && !category.is_active);
+      return matchesSearch && matchesStatus && matchesBrand && matchesQuick;
     });
-  }, [sortedCategories, searchQuery, statusFilter]);
+  }, [sortedCategories, searchQuery, statusFilter, brandFilter, quickFilter, rootNameById]);
+
+  const childrenByParent = useMemo(() => {
+    const map = new Map<number, Category[]>();
+    for (const c of filteredCategories) {
+      const pid = c.parent_id ? Number(c.parent_id) : 0;
+      const list = map.get(pid) || [];
+      list.push(c);
+      map.set(pid, list);
+    }
+    return map;
+  }, [filteredCategories]);
+
+  // Any filter change invalidates the current page offset.
+  useEffect(() => {
+    setListPage(1);
+  }, [searchQuery, statusFilter, brandFilter, quickFilter]);
 
   // A taxonomy of several hundred entries cannot be reviewed in one table, so
   // the list is paged like the product table.
@@ -188,11 +272,6 @@ export default function AdminCategoriesPage() {
   useEffect(() => {
     if (listPage > listTotalPages) setListPage(1);
   }, [listPage, listTotalPages]);
-
-  // Any filter change invalidates the current page offset.
-  useEffect(() => {
-    setListPage(1);
-  }, [searchQuery, statusFilter]);
 
   // Full ancestor chain per category, so a deep node is identifiable without
   // opening it. Built breadth-first from the flat list to avoid recursion
@@ -359,12 +438,53 @@ export default function AdminCategoriesPage() {
           </div>
         </div>
 
+        {/* Taxonomy Health Summary Strip */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setQuickFilter('all')}
+            className={`rounded-lg border bg-white p-4 text-left shadow-sm transition-colors hover:border-blue-300 ${quickFilter === 'all' ? 'border-blue-500 ring-1 ring-blue-200' : 'border-gray-200'}`}
+          >
+            <div className="text-xs font-medium text-gray-500">{locale === 'zh' ? '全部分类总数' : 'Total Categories'}</div>
+            <div className="mt-1 text-2xl font-bold text-gray-900">{taxonomyStats.total.toLocaleString()}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickFilter('roots')}
+            className={`rounded-lg border bg-white p-4 text-left shadow-sm transition-colors hover:border-indigo-300 ${quickFilter === 'roots' ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-gray-200'}`}
+          >
+            <div className="text-xs font-medium text-gray-500">{locale === 'zh' ? '顶级品牌分类' : 'Root Brand Nodes'}</div>
+            <div className="mt-1 text-2xl font-bold text-indigo-700">{taxonomyStats.roots.toLocaleString()}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickFilter('other_parts')}
+            className={`rounded-lg border bg-white p-4 text-left shadow-sm transition-colors hover:border-amber-300 ${quickFilter === 'other_parts' ? 'border-amber-500 ring-1 ring-amber-200' : 'border-gray-200'}`}
+          >
+            <div className="text-xs font-medium text-amber-700">{locale === 'zh' ? 'Other Parts 杂项桶' : 'Other Parts Buckets'}</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-amber-700">{taxonomyStats.otherParts.toLocaleString()}</span>
+              <span className="text-xs text-gray-500">
+                ({taxonomyStats.otherPartsProducts.toLocaleString()} {locale === 'zh' ? '个在售产品' : 'active items'})
+              </span>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickFilter('empty')}
+            className={`rounded-lg border bg-white p-4 text-left shadow-sm transition-colors hover:border-rose-300 ${quickFilter === 'empty' ? 'border-rose-500 ring-1 ring-rose-200' : 'border-gray-200'}`}
+          >
+            <div className="text-xs font-medium text-gray-500">{locale === 'zh' ? '零产品空分类' : 'Empty Categories'}</div>
+            <div className="mt-1 text-2xl font-bold text-rose-600">{taxonomyStats.empty.toLocaleString()}</div>
+          </button>
+        </div>
+
         {/* AI taxonomy tools */}
         <CategoryAIToolsPanel />
 
         {/* Filters */}
-        <div className="bg-white shadow rounded-lg p-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="bg-white shadow rounded-lg p-6 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
             {/* Search */}
             <div className="sm:col-span-2">
               <label htmlFor="search" className="block text-sm font-medium text-gray-700 mb-1">
@@ -380,9 +500,27 @@ export default function AdminCategoriesPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md leading-5 bg-white placeholder-gray-500 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-                  placeholder={t('categories.searchPh', locale === 'zh' ? '按名称/描述搜索...' : 'Search by name or description...')}
+                  placeholder={t('categories.searchPh', locale === 'zh' ? '按名称/路径/描述搜索...' : 'Search by name, path, or description...')}
                 />
               </div>
+            </div>
+
+            {/* Brand Root Filter */}
+            <div>
+              <label htmlFor="brandFilter" className="block text-sm font-medium text-gray-700 mb-1">
+                {locale === 'zh' ? '按品牌树筛选' : 'Brand Tree'}
+              </label>
+              <select
+                id="brandFilter"
+                value={brandFilter}
+                onChange={(e) => setBrandFilter(e.target.value)}
+                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="">{locale === 'zh' ? '全部品牌根分类' : 'All Brand Trees'}</option>
+                {brandFilterOptions.map((brand) => (
+                  <option key={brand} value={brand}>{brand}</option>
+                ))}
+              </select>
             </div>
 
             {/* Status Filter */}
@@ -402,31 +540,187 @@ export default function AdminCategoriesPage() {
               </select>
             </div>
           </div>
+
+          {/* Quick Filter Chips & View Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ['all', locale === 'zh' ? `全部 (${taxonomyStats.total})` : `All (${taxonomyStats.total})`],
+                  ['roots', locale === 'zh' ? `根品牌 (${taxonomyStats.roots})` : `Root Brands (${taxonomyStats.roots})`],
+                  ['other_parts', locale === 'zh' ? `Other Parts 杂项 (${taxonomyStats.otherParts})` : `Other Parts (${taxonomyStats.otherParts})`],
+                  ['empty', locale === 'zh' ? `空分类 (${taxonomyStats.empty})` : `Empty (${taxonomyStats.empty})`],
+                  ['hidden', locale === 'zh' ? `已隐藏 (${taxonomyStats.hidden})` : `Hidden (${taxonomyStats.hidden})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setQuickFilter(key)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    quickFilter === key
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex rounded-md border border-gray-200 bg-gray-50 p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`rounded px-3 py-1.5 ${viewMode === 'table' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              >
+                {locale === 'zh' ? '表格视图' : 'Table View'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('tree')}
+                className={`rounded px-3 py-1.5 ${viewMode === 'tree' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+              >
+                {locale === 'zh' ? '树形视图' : 'Tree View'}
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Hierarchy (drag & drop) */}
+        {/* Hierarchy (drag & drop - collapsible to keep focus on management) */}
         <div className="bg-white shadow rounded-lg p-6">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-gray-900">{t('categories.hierarchy', 'Category Hierarchy')}</h2>
-              <p className="mt-1 text-sm text-gray-500">
+              <p className="mt-0.5 text-sm text-gray-500">
                 {t('categories.hierarchy.hint', 'Drag a category onto another to make it a child. Drop onto the top area to make it a root category.')}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowHierarchyDragDrop((v) => !v)}
+              className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            >
+              {showHierarchyDragDrop
+                ? (locale === 'zh' ? '收起拖拽编辑器' : 'Hide Drag Editor')
+                : (locale === 'zh' ? '展开拖拽编辑器' : 'Show Drag Editor')}
+            </button>
           </div>
-          <div className="mt-4">
-            <CategoryHierarchyEditor
-              categories={categoriesData as any}
-              onUpdated={() => {
-                queryClient.invalidateQueries({ queryKey: queryKeys.categories.lists() });
-                queryClient.invalidateQueries({ queryKey: queryKeys.categories.tree() });
-              }}
-            />
-          </div>
+          {showHierarchyDragDrop && (
+            <div className="mt-4">
+              <CategoryHierarchyEditor
+                categories={categoriesData as any}
+                onUpdated={() => {
+                  queryClient.invalidateQueries({ queryKey: queryKeys.categories.lists() });
+                  queryClient.invalidateQueries({ queryKey: queryKeys.categories.tree() });
+                }}
+              />
+            </div>
+          )}
         </div>
 
-        {/* Categories List */}
-        {filteredCategories.length > 0 ? (
+        {/* Categories Tree View OR Table View */}
+        {filteredCategories.length > 0 && viewMode === 'tree' ? (
+          <div className="bg-white shadow rounded-lg overflow-hidden divide-y divide-gray-100">
+            {(childrenByParent.get(0) && childrenByParent.get(0)!.length > 0
+              ? childrenByParent.get(0)!
+              : filteredCategories.slice(0, 120)
+            ).map((rootCat) => {
+              const rootId = Number(rootCat.id);
+              const children = childrenByParent.get(rootId) || [];
+              const isExpanded = Boolean(expandedRoots[rootId]) || Boolean(searchQuery.trim()) || Boolean(brandFilter);
+              return (
+                <div key={rootCat.id} className="p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      {children.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedRoots((prev) => ({ ...prev, [rootId]: !isExpanded }))}
+                          className="h-6 w-6 rounded border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                        >
+                          {isExpanded ? '−' : '+'}
+                        </button>
+                      ) : (
+                        <span className="inline-block w-6" />
+                      )}
+                      <div>
+                        <span className="text-sm font-semibold text-gray-900">{rootCat.name}</span>
+                        <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                          {Number(rootCat.product_count ?? 0).toLocaleString()} {locale === 'zh' ? '产品' : 'items'}
+                        </span>
+                        {children.length > 0 && (
+                          <span className="ml-1.5 text-xs text-gray-500">
+                            · {children.length} {locale === 'zh' ? '个子分类' : 'subcategories'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/admin/products?category=${encodeURIComponent(String(rootCat.id))}`}
+                        className="rounded border border-violet-200 px-2 py-1 text-xs text-violet-700 hover:bg-violet-50"
+                      >
+                        {locale === 'zh' ? 'AI 优化产品' : 'AI optimize'}
+                      </Link>
+                      <button onClick={() => openEdit(rootCat)} className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50">
+                        {t('categories.edit', 'Edit')}
+                      </button>
+                      <button onClick={() => handleDelete(rootCat)} className="rounded border border-gray-200 px-2 py-1 text-xs text-red-600 hover:bg-gray-50">
+                        {t('common.delete', 'Delete')}
+                      </button>
+                    </div>
+                  </div>
+                  {isExpanded && children.length > 0 && (
+                    <div className="mt-3 ml-8 space-y-2 border-l-2 border-gray-100 pl-4">
+                      {children.map((child) => {
+                        const grandChildren = childrenByParent.get(Number(child.id)) || [];
+                        const isOther = /other\s*parts/i.test(child.name || '');
+                        return (
+                          <div key={child.id} className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-gray-50/70 px-3 py-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium text-gray-800">{child.name}</span>
+                                {isOther && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                                    Other Parts
+                                  </span>
+                                )}
+                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${Number(child.product_count ?? 0) === 0 ? 'bg-rose-50 text-rose-600' : 'bg-white text-gray-700 border border-gray-200'}`}>
+                                  {Number(child.product_count ?? 0).toLocaleString()}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Link href={`/admin/products?category=${encodeURIComponent(String(child.id))}`} className="text-xs text-violet-700 hover:underline">
+                                  {locale === 'zh' ? '查看产品' : 'Products'}
+                                </Link>
+                                <button onClick={() => openEdit(child)} className="text-xs text-gray-600 hover:underline">{t('categories.edit', 'Edit')}</button>
+                                <button onClick={() => handleDelete(child)} className="text-xs text-red-600 hover:underline">{t('common.delete', 'Delete')}</button>
+                              </div>
+                            </div>
+                            {grandChildren.length > 0 && (
+                              <div className="ml-6 flex flex-wrap gap-2">
+                                {grandChildren.map((gc) => (
+                                  <span key={gc.id} className="inline-flex items-center gap-1.5 rounded border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-700">
+                                    <span>{gc.name}</span>
+                                    <span className="font-semibold text-gray-900">({Number(gc.product_count ?? 0)})</span>
+                                    <button onClick={() => openEdit(gc)} className="text-blue-600 hover:underline">✎</button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {/* Categories List Table */}
+        {filteredCategories.length > 0 && viewMode === 'table' ? (
           <div className="bg-white shadow rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
@@ -440,6 +734,9 @@ export default function AdminCategoriesPage() {
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
                       {t('categories.field.parent', 'Parent Category')}
+                    </th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                      {locale === 'zh' ? '产品数' : 'Products'}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
                       {t('categories.status', 'Status')}
@@ -473,12 +770,23 @@ export default function AdminCategoriesPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
+                          <span className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-full ${
+                            Number(category.product_count ?? 0) === 0
+                              ? 'bg-rose-50 text-rose-600'
+                              : /other\s*parts/i.test(category.name || '')
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-800'
+                          }`}>
+                            {Number(category.product_count ?? 0).toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
                           <span
                             className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${
                               category.is_active ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'
                             }`}
                           >
-                            {category.is_active ? t('categories.active', 'Active') : t('categories.inactive', 'Hidden')}
+                            {category.is_active ? t('categories.active', 'Active') : t('categories.inactive', 'Inactive')}
                           </span>
                         </td>
                         <td className="px-4 py-3">

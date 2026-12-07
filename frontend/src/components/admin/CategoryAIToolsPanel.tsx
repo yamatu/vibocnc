@@ -1,26 +1,64 @@
 'use client';
 
-import { useState } from 'react';
-import Link from 'next/link';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import {
   ArrowPathIcon,
-  ArrowTopRightOnSquareIcon,
+  BoltIcon,
   CheckCircleIcon,
   DocumentMagnifyingGlassIcon,
-  PencilSquareIcon,
   SparklesIcon,
+  StopIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { CategoryService, ProductService } from '@/services';
-import type { CategoryCleanupOptions, CategoryCleanupPlan, CategoryCleanupResult } from '@/services/category.service';
-import type { ProductTitleProposal, ProductTitleStandardizationResult } from '@/services/product.service';
+import { CategoryService } from '@/services';
+import type {
+  CategoryCleanupOptions,
+  CategoryCleanupPlan,
+  CategoryCleanupResult,
+  RuleReclassifyResult,
+} from '@/services/category.service';
 import { AIAgentService } from '@/services/ai-agent.service';
 import { queryKeys } from '@/lib/react-query';
 import { useAdminI18n } from '@/lib/admin-i18n';
 import { useAuth } from '@/hooks/useAuth';
+
+const OEM_RULE_BRANDS = [
+  'Siemens',
+  'Allen-Bradley',
+  'Schneider Electric',
+  'ABB',
+  'FANUC',
+  'SICK',
+  'Honeywell',
+  'Bosch Rexroth',
+  'General Electric',
+  'Festo',
+  'Balluff',
+  'Phoenix Contact',
+  'Danfoss',
+  'KEYENCE',
+  'Turck',
+  'Parker Hannifin',
+  'Bently Nevada',
+  'Eaton',
+  'Mitsubishi',
+  'Yaskawa',
+  'OMRON',
+  'Lenze',
+  'Leuze',
+  'ifm',
+  'Pepperl+Fuchs',
+  'Beckhoff',
+  'B&R',
+  'Pilz',
+  'Yokogawa',
+  'Fuji Electric',
+  'Heidenhain',
+  'Kollmorgen',
+];
 
 function errorText(error: unknown, fallback: string) {
   if (error instanceof Error && error.message) return error.message;
@@ -48,11 +86,21 @@ export default function CategoryAIToolsPanel() {
   const [categorySeoRunning, setCategorySeoRunning] = useState(false);
   const [categorySeoProgress, setCategorySeoProgress] = useState<{ processed: number; updated: number } | null>(null);
 
-  const [titleModalOpen, setTitleModalOpen] = useState(false);
-  const [titlePreview, setTitlePreview] = useState<ProductTitleStandardizationResult | null>(null);
-  const [previewingTitles, setPreviewingTitles] = useState(false);
-  const [applyingTitles, setApplyingTitles] = useState(false);
-  const [titleProgress, setTitleProgress] = useState<{ updated: number; processed: number } | null>(null);
+  const [ruleBrand, setRuleBrand] = useState('');
+  const [onlyOtherParts, setOnlyOtherParts] = useState(true);
+  const [previewingRules, setPreviewingRules] = useState(false);
+  const [applyingRules, setApplyingRules] = useState(false);
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [ruleResult, setRuleResult] = useState<RuleReclassifyResult | null>(null);
+  const [ruleProgress, setRuleProgress] = useState<{
+    processed: number;
+    matched: number;
+    moved: number;
+    origin_fixed: number;
+    specs_filled: number;
+    batches: number;
+  } | null>(null);
+  const ruleStopRef = useRef(false);
 
   const invalidateCategoryData = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.categories.lists() });
@@ -99,54 +147,98 @@ export default function CategoryAIToolsPanel() {
     }
   };
 
-  const previewTitles = async () => {
-    setPreviewingTitles(true);
-    setTitleProgress(null);
+  const previewRuleReclassify = async () => {
+    setPreviewingRules(true);
     try {
-      const result = await ProductService.standardizeTitles({ limit: 100, include_inactive: true });
-      setTitlePreview(result);
-      setTitleModalOpen(true);
+      const res = await CategoryService.reclassifyByRules({
+        apply: false,
+        brand: ruleBrand || undefined,
+        only_other_parts: onlyOtherParts,
+        limit: 2000,
+        after_id: 0,
+      });
+      setRuleResult(res);
+      setRuleModalOpen(true);
+      if (res.matched === 0) {
+        toast.success(zh ? '首轮 2000 条中暂无符合规则的待重分类产品' : 'No matching products found in the first 2,000 scanned');
+      }
     } catch (error: unknown) {
-      toast.error(errorText(error, zh ? '标题预览失败' : 'Title preview failed'));
+      toast.error(errorText(error, zh ? '规则预览失败' : 'Rule preview failed'));
     } finally {
-      setPreviewingTitles(false);
+      setPreviewingRules(false);
     }
   };
 
-  const applyTitles = async () => {
-    const message = zh
-      ? '将所有可核验产品的标题统一为「品牌 型号 类型」格式？只有品牌和类型都验证通过的产品才会被重命名，URL 不受影响。'
-      : 'Rename all verifiable products to the "Brand Model Type" format? Only products with a verified brand and type are renamed; URLs are unchanged.';
-    if (!window.confirm(message)) return;
-    setApplyingTitles(true);
-    setTitleProgress({ updated: 0, processed: 0 });
+  const applyRuleReclassify = async () => {
+    const confirmMsg = zh
+      ? `确定按原厂型号规则批量重分类${ruleBrand ? ` (${ruleBrand})` : ''}？将自动迁移分类、校正原产国并补全解码技术参数。`
+      : `Run deterministic OEM catalog rule reclassification${ruleBrand ? ` for ${ruleBrand}` : ''}? Matching products move cleanly into Brand > Product Type categories with verified origin countries and specs.`;
+    if (!window.confirm(confirmMsg)) return;
+
+    ruleStopRef.current = false;
+    setApplyingRules(true);
+    setRuleModalOpen(false);
+    const totals = { processed: 0, matched: 0, moved: 0, origin_fixed: 0, specs_filled: 0, batches: 0 };
+    const breakdownMap = new Map<string, number>();
+    let lastSamples: RuleReclassifyResult['samples'] = [];
+    setRuleProgress({ ...totals });
+
     try {
       let afterId = 0;
-      let updated = 0;
-      let processed = 0;
-      // The endpoint pages through the catalog; keep requesting batches until
-      // it reports no further products.
-      for (let batch = 0; batch < 200; batch++) {
-        const result = await ProductService.standardizeTitles({
-          limit: 500,
-          include_inactive: true,
-          after_id: afterId,
+      for (let batch = 0; batch < 400; batch++) {
+        if (ruleStopRef.current) break;
+        const res = await CategoryService.reclassifyByRules({
           apply: true,
+          brand: ruleBrand || undefined,
+          only_other_parts: onlyOtherParts,
+          limit: 2000,
+          after_id: afterId,
         });
-        updated += result.updated;
-        processed += result.processed;
-        setTitleProgress({ updated, processed });
-        if (!result.has_more || !result.next_after_id || result.next_after_id <= afterId) break;
-        afterId = result.next_after_id;
+        totals.processed += res.processed;
+        totals.matched += res.matched;
+        totals.moved += res.moved;
+        totals.origin_fixed += res.origin_fixed;
+        totals.specs_filled += res.specs_filled;
+        totals.batches = batch + 1;
+        for (const item of res.breakdown || []) {
+          breakdownMap.set(item.target_path, (breakdownMap.get(item.target_path) || 0) + item.count);
+        }
+        if (lastSamples.length === 0 && (res.samples?.length || 0) > 0) {
+          lastSamples = res.samples;
+        }
+        setRuleProgress({ ...totals });
+        if (!res.has_more || !res.next_after_id || res.next_after_id <= afterId) break;
+        afterId = res.next_after_id;
       }
+
+      const sortedBreakdown = Array.from(breakdownMap.entries())
+        .map(([target_path, count]) => ({ target_path, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 60);
+
+      setRuleResult({
+        apply: true,
+        processed: totals.processed,
+        matched: totals.matched,
+        moved: totals.moved,
+        origin_fixed: totals.origin_fixed,
+        specs_filled: totals.specs_filled,
+        next_after_id: 0,
+        has_more: false,
+        breakdown: sortedBreakdown,
+        samples: lastSamples,
+      });
+
       invalidateCategoryData();
-      toast.success(zh
-        ? `标题规范化完成：检查 ${processed} 个产品，重命名 ${updated} 个`
-        : `Title standardization done: ${processed} checked, ${updated} renamed`);
+      toast.success(
+        zh
+          ? `规则重分类完成：扫描 ${totals.processed.toLocaleString()}，命中 ${totals.matched.toLocaleString()}，迁移 ${totals.moved.toLocaleString()} 个产品`
+          : `Reclassified ${totals.moved.toLocaleString()} products (${totals.matched.toLocaleString()} matched out of ${totals.processed.toLocaleString()})`
+      );
     } catch (error: unknown) {
-      toast.error(errorText(error, zh ? '标题规范化失败' : 'Title standardization failed'));
+      toast.error(errorText(error, zh ? '规则批量重分类失败' : 'Rule reclassification failed'));
     } finally {
-      setApplyingTitles(false);
+      setApplyingRules(false);
     }
   };
 
@@ -180,29 +272,6 @@ export default function CategoryAIToolsPanel() {
     }
   };
 
-  const statusBadge = (proposal: ProductTitleProposal) => {
-    const map: Record<string, string> = {
-      ready: 'bg-blue-100 text-blue-700',
-      updated: 'bg-emerald-100 text-emerald-700',
-      skipped: 'bg-gray-100 text-gray-600',
-      unresolved: 'bg-amber-100 text-amber-700',
-      failed: 'bg-red-100 text-red-700',
-    };
-    const labels: Record<string, [string, string]> = {
-      ready: ['可重命名', 'Ready'],
-      updated: ['已更新', 'Updated'],
-      skipped: ['已规范', 'OK'],
-      unresolved: ['无法核验', 'Unverified'],
-      failed: ['失败', 'Failed'],
-    };
-    const [zhLabel, enLabel] = labels[proposal.status] || [proposal.status, proposal.status];
-    return (
-      <span className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${map[proposal.status] || 'bg-gray-100 text-gray-600'}`}>
-        {zh ? zhLabel : enLabel}
-      </span>
-    );
-  };
-
   return (
     <div className="overflow-hidden rounded-lg bg-white shadow">
       <div className="flex items-start gap-3 border-b border-gray-200 px-6 py-4">
@@ -210,11 +279,11 @@ export default function CategoryAIToolsPanel() {
           <SparklesIcon className="h-5 w-5" />
         </span>
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">{zh ? '分类整理工具' : 'Taxonomy tools'}</h2>
+          <h2 className="text-lg font-semibold text-gray-900">{zh ? '分类整理与规则重分类引擎' : 'Taxonomy Cleanup & OEM Rule Reclassification'}</h2>
           <p className="mt-0.5 text-sm text-gray-500">
             {zh
-              ? '合并重复分类、删除空分类、统一产品标题格式，并为分类页生成 SEO 描述。'
-              : 'Merge duplicate categories, remove empty ones, standardize product titles and write category page SEO.'}
+              ? '按各大原厂（Siemens / AB / Schneider / SICK / FANUC / Honeywell / Bosch Rexroth / Festo 等 30+ 品牌）型号命名规律极速拆分「Other Parts」杂项桶，合并重复分类、删除空分类并生成分类 SEO 文案。'
+              : 'Decode OEM catalog numbers across 30+ automation brands to rescue products out of Other Parts buckets, merge duplicates, delete empty nodes, and generate category SEO copy.'}
           </p>
         </div>
       </div>
@@ -260,62 +329,87 @@ export default function CategoryAIToolsPanel() {
           </button>
         </div>
 
-        {/* Product AI lives on the product page */}
-        <div className="flex flex-col rounded-lg border border-violet-200 bg-violet-50/50 p-4">
+        {/* OEM Catalog Rule Reclassification Card */}
+        <div className="flex flex-col rounded-lg border border-blue-200 bg-blue-50/40 p-4">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <SparklesIcon className="h-4 w-4 text-violet-600" />
-            {zh ? '产品 AI 智能优化 / 自动归类' : 'Product AI optimization'}
+            <BoltIcon className="h-4 w-4 text-blue-600" />
+            {zh ? 'OEM 型号规则极速重分类' : 'Fast OEM Catalog Rule Reclassify'}
           </h3>
-          <p className="mt-1 flex-1 text-xs leading-5 text-gray-600">
+          <p className="mt-1 text-xs leading-5 text-gray-600">
             {zh
-              ? '产品分类、名称、描述、SEO 的 AI 优化已统一到「产品管理 → AI 智能优化」：先质检，合格的跳过，不合格的联网检索并按固定格式重写，AI 读取全部分类按「品牌 > 品牌类目 > 产品类型」归类，缺失的分类自动创建。'
-              : 'Product classification, copy and SEO are handled by Products → AI Optimize: listings are checked, weak ones are researched and rewritten, and categories are matched or created as Brand > product line > type.'}
+              ? '基于原厂产品手册前缀规则（6ES7/3RT/20G/1756/ATV/WLG/ACS/R90 等），毫秒级识别并迁移杂项桶产品，同时修正原产国与参数。'
+              : 'Reclassifies messy Other Parts items offline using official OEM part-number prefixes (e.g. 6ES7, 20G, 1756, ATV, ACS) and fixes origin country + decoded specs.'}
           </p>
-          <div className="mt-3 flex flex-col gap-2">
-            <Link href="/admin/products" className="inline-flex items-center justify-center gap-2 rounded-md bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-700">
-              <SparklesIcon className="h-4 w-4" />
-              {zh ? '前往产品管理' : 'Open products'}
-            </Link>
-            <Link href="/admin/ai-seo" className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-violet-700 hover:text-violet-900">
-              {zh ? '查看 AI 任务记录' : 'View AI job records'}
-              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
-            </Link>
+          <div className="mt-3 space-y-2 text-xs">
+            <div>
+              <label className="mb-1 block font-medium text-gray-700">{zh ? '限定品牌（可选）' : 'Brand scope'}</label>
+              <select
+                value={ruleBrand}
+                onChange={(e) => setRuleBrand(e.target.value)}
+                disabled={applyingRules}
+                className="w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">{zh ? '全部支持品牌（30+ OEM）' : 'All Supported OEM Brands (30+)'}</option>
+                {OEM_RULE_BRANDS.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-gray-700">
+              <input
+                type="checkbox"
+                checked={onlyOtherParts}
+                disabled={applyingRules}
+                onChange={(e) => setOnlyOtherParts(e.target.checked)}
+                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              />
+              {zh ? '仅扫描 Other Parts / 根分类下的产品' : 'Only scan Other Parts / root buckets'}
+            </label>
           </div>
-        </div>
-
-        {/* Title standardization card */}
-        <div className="flex flex-col rounded-lg border border-gray-200 p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <PencilSquareIcon className="h-4 w-4 text-blue-600" />
-            {zh ? '统一产品标题' : 'Standardize product titles'}
-          </h3>
-          <p className="mt-1 flex-1 text-xs leading-5 text-gray-500">
-            {zh
-              ? '将产品标题统一为「品牌 型号 类型」，例如 “FANUC A06B-6114-H105 Servo Amplifier”。仅重命名品牌与类型均核验通过的产品，URL 保持不变。'
-              : 'Renames products to "Brand Model Type", e.g. "FANUC A06B-6114-H105 Servo Amplifier". Only verified products are renamed; URLs are unchanged.'}
-          </p>
-          {titleProgress && (
-            <p className="mt-2 text-xs font-medium text-blue-700">
-              {zh ? `进度：已检查 ${titleProgress.processed}，已重命名 ${titleProgress.updated}` : `Progress: ${titleProgress.processed} checked, ${titleProgress.updated} renamed`}
-            </p>
+          {ruleProgress && (
+            <div className="mt-2.5 rounded-md border border-blue-200 bg-white px-2.5 py-2 text-[11px] text-blue-900">
+              <div className="font-semibold">
+                {zh
+                  ? `第 ${ruleProgress.batches} 批：已扫 ${ruleProgress.processed.toLocaleString()} · 命中 ${ruleProgress.matched.toLocaleString()} · 已移类 ${ruleProgress.moved.toLocaleString()}`
+                  : `Batch ${ruleProgress.batches}: ${ruleProgress.processed.toLocaleString()} scanned · ${ruleProgress.matched.toLocaleString()} matched · ${ruleProgress.moved.toLocaleString()} moved`}
+              </div>
+              <div className="mt-0.5 text-gray-600">
+                {zh
+                  ? `原产地修正 ${ruleProgress.origin_fixed.toLocaleString()} · 参数补全 ${ruleProgress.specs_filled.toLocaleString()}`
+                  : `Origin fixed ${ruleProgress.origin_fixed.toLocaleString()} · Specs filled ${ruleProgress.specs_filled.toLocaleString()}`}
+              </div>
+            </div>
           )}
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
-              onClick={previewTitles}
-              disabled={!isAdmin || previewingTitles || applyingTitles}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={previewRuleReclassify}
+              disabled={!isAdmin || previewingRules || applyingRules}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {previewingTitles ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <DocumentMagnifyingGlassIcon className="h-4 w-4" />}
-              {zh ? '预览' : 'Preview'}
+              {previewingRules ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <DocumentMagnifyingGlassIcon className="h-4 w-4" />}
+              {zh ? '预览命中' : 'Preview'}
             </button>
-            <button
-              onClick={applyTitles}
-              disabled={!isAdmin || applyingTitles || previewingTitles}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {applyingTitles ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <CheckCircleIcon className="h-4 w-4" />}
-              {zh ? '全部应用' : 'Apply all'}
-            </button>
+            {applyingRules ? (
+              <button
+                type="button"
+                onClick={() => { ruleStopRef.current = true; }}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                <StopIcon className="h-4 w-4" />
+                {zh ? '停止' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={applyRuleReclassify}
+                disabled={!isAdmin || previewingRules}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCircleIcon className="h-4 w-4" />
+                {zh ? '一键批量重分类' : 'Reclassify all'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -433,63 +527,79 @@ export default function CategoryAIToolsPanel() {
         </div>
       ) : null}
 
-      {/* Title standardization preview modal */}
-      {titleModalOpen && titlePreview ? (
+      {/* OEM Rule Reclassification Preview Modal */}
+      {ruleModalOpen && ruleResult ? (
         <div className="fixed inset-0 z-[70] overflow-y-auto" role="dialog" aria-modal="true">
           <div className="flex min-h-screen items-center justify-center px-4 py-8">
-            <div className="fixed inset-0 bg-gray-900/60" onClick={() => setTitleModalOpen(false)} />
-            <div className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
+            <div className="fixed inset-0 bg-gray-900/60" onClick={() => setRuleModalOpen(false)} />
+            <div className="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg bg-white shadow-xl">
               <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-900">{zh ? '标题规范化预览（前 100 个）' : 'Title preview (first 100)'}</h2>
+                  <h2 className="text-lg font-semibold text-gray-900">{zh ? 'OEM 型号规则重分类预览' : 'OEM Rule Reclassification Preview'}</h2>
                   <p className="mt-0.5 text-sm text-gray-500">
                     {zh
-                      ? `${titlePreview.ready} 个可重命名 · ${titlePreview.skipped} 个已规范 · ${titlePreview.unresolved} 个无法核验${titlePreview.has_more ? '（还有更多产品未显示）' : ''}`
-                      : `${titlePreview.ready} ready · ${titlePreview.skipped} already OK · ${titlePreview.unresolved} unverified${titlePreview.has_more ? ' (more not shown)' : ''}`}
+                      ? `本批扫描 ${ruleResult.processed.toLocaleString()} 个产品，规则命中 ${ruleResult.matched.toLocaleString()} 个${ruleResult.has_more ? '（后台全部应用时将自动连续扫描剩余批次）' : ''}`
+                      : `Scanned ${ruleResult.processed.toLocaleString()} items, ${ruleResult.matched.toLocaleString()} matched${ruleResult.has_more ? ' (Apply scans all remaining batches automatically)' : ''}`}
                   </p>
                 </div>
-                <button onClick={() => setTitleModalOpen(false)} className="rounded-md p-2 text-gray-500 hover:bg-gray-50">
+                <button onClick={() => setRuleModalOpen(false)} className="rounded-md p-2 text-gray-500 hover:bg-gray-50">
                   <XMarkIcon className="h-5 w-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto px-6 py-4">
-                <div className="divide-y divide-gray-100 rounded-md border border-gray-200">
-                  {titlePreview.results.map((proposal) => (
-                    <div key={proposal.product_id} className="px-3 py-2 text-sm">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="min-w-0 truncate font-mono text-xs text-gray-500">{proposal.sku}</span>
-                        {statusBadge(proposal)}
-                      </div>
-                      <div className="mt-1 text-gray-800">
-                        {proposal.status === 'ready' || proposal.status === 'updated' ? (
-                          <>
-                            <span className="text-gray-400 line-through">{proposal.old_name}</span>
-                            <span className="mx-1.5 text-gray-400">→</span>
-                            <span className="font-medium text-emerald-700">{proposal.new_name}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>{proposal.old_name}</span>
-                            {proposal.message ? <span className="ml-2 text-xs text-gray-500">（{proposal.message}）</span> : null}
-                          </>
-                        )}
-                      </div>
+              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-4">
+                {ruleResult.breakdown.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{zh ? '目标分类分布' : 'Target Category Breakdown'}</h3>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {ruleResult.breakdown.slice(0, 24).map((b) => (
+                        <span key={b.target_path} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs text-blue-900">
+                          <span className="font-medium">{b.target_path}</span>
+                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">{b.count}</span>
+                        </span>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                )}
+                {ruleResult.samples.length > 0 ? (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{zh ? '命中样本（前 40 条）' : 'Matched Samples (up to 40)'}</h3>
+                    <div className="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200">
+                      {ruleResult.samples.map((s) => (
+                        <div key={s.product_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="font-mono font-semibold text-gray-900">{s.sku}</span>
+                            <span className="ml-2 text-gray-500">({s.brand || 'OEM'}{s.origin_country ? ` · ${s.origin_country}` : ''})</span>
+                            <div className="mt-0.5 text-gray-500">
+                              <span className="line-through">{s.current_category || 'Uncategorized'}</span>
+                              <span className="mx-1.5 text-gray-400">→</span>
+                              <span className="font-semibold text-emerald-700">{s.target_path}</span>
+                            </div>
+                          </div>
+                          <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-[11px] text-gray-600">{s.match_rule}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-md bg-gray-50 p-4 text-sm text-gray-600">
+                    {zh ? '当前范围没有可由规则重分类的产品。' : 'No products matched the rule filter in this scan.'}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">
-                <button onClick={() => setTitleModalOpen(false)} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                <button onClick={() => setRuleModalOpen(false)} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                   {zh ? '关闭' : 'Close'}
                 </button>
-                <button
-                  onClick={() => { setTitleModalOpen(false); applyTitles(); }}
-                  disabled={applyingTitles}
-                  className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  <CheckCircleIcon className="h-4 w-4" />
-                  {zh ? '应用到全部产品' : 'Apply to all products'}
-                </button>
+                {ruleResult.matched > 0 && (
+                  <button
+                    onClick={applyRuleReclassify}
+                    disabled={applyingRules}
+                    className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <CheckCircleIcon className="h-4 w-4" />
+                    {zh ? '开始批量执行重分类' : 'Run Batch Reclassification'}
+                  </button>
+                )}
               </div>
             </div>
           </div>

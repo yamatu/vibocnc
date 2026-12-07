@@ -307,3 +307,214 @@ html { scroll-padding-top: 7.5rem; }
 .site-card:hover { transform: translateY(-4px); border-color: #b7cdf0; box-shadow: 0 28px 56px -34px rgba(11, 31, 63, 0.5); }
 .site-card img { transition: transform 0.6s var(--site-ease-out); }
 .site-card:hover img { transform: scale(1.04); }
+
+/* ==========================================================================
+   Cart drawer + floating dock (bottom-right): cart FAB, WhatsApp, quick quote,
+   "added to cart" card and fly-to-cart dot. Ported from the vcocncspare design.
+   ========================================================================== */
+.cart-qty {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  border-radius: 9999px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.cart-qty:focus-within { border-color: var(--site-primary); box-shadow: var(--site-ring); }
+.cart-qty-btn {
+  display: inline-flex;
+  height: 100%;
+  width: 2rem;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  transition: background-color 0.15s, color 0.15s;
+}
+.cart-qty-btn:hover:not(:disabled) { background: #f1f5f9; color: #0f172a; }
+.cart-qty-btn:disabled { color: #cbd5e1; cursor: not-allowed; }
+.cart-qty-input {
+  width: 2.5rem;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  outline: none;
+}
+.pdp-qty { height: 2.75rem; }
+.pdp-qty .cart-qty-btn { width: 2.75rem; }
+.pdp-qty .cart-qty-input { width: 3.25rem; font-size: 1rem; }
+
+@keyframes cart-line-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.cart-line { animation: cart-line-in 0.45s var(--site-ease-out) both; }
+@keyframes cart-undo-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.cart-undo { animation: cart-undo-in 0.25s var(--site-ease-out) both; }
+@keyframes cart-badge-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.cart-badge-pop { animation: cart-badge-pop 0.45s var(--site-ease-out) both; }
+
+:root {
+  --fab-size: 3.5rem;
+  --wa-size: 3rem;
+  --fab-gap: 0.75rem;
+  --fab-right: 1rem;
+  --fab-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 640px) {
+  :root {
+    --fab-size: 3.75rem;
+    --wa-size: 3.25rem;
+    --fab-right: 1.5rem;
+    --fab-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@keyframes cart-fab-in { from { opacity: 0; transform: translateY(16px) scale(0.85); } to { opacity: 1; transform: none; } }
+.cart-fab {
+  position: fixed;
+  z-index: 50;
+  right: var(--fab-right);
+  bottom: var(--fab-bottom);
+  display: inline-flex;
+  align-items: center;
+  height: var(--fab-size);
+  min-width: var(--fab-size);
+  border-radius: 9999px;
+  background: linear-gradient(160deg, var(--site-navy-2) 0%, var(--site-navy) 70%);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(242, 107, 29, 0.4), 0 18px 40px -14px rgba(11, 31, 63, 0.7);
+  -webkit-tap-highlight-color: transparent;
+  animation: cart-fab-in 0.5s var(--site-ease-out) both;
+  transition: opacity 0.25s ease, box-shadow 0.25s ease, translate 0.25s var(--site-ease-out);
+}
+.cart-fab:focus-visible { outline: 3px solid var(--site-accent); outline-offset: 3px; }
+.cart-fab:active { scale: 0.94; }
+.cart-fab.is-hidden { opacity: 0; pointer-events: none; translate: 0 10px; }
+.cart-fab-icon {
+  position: relative;
+  display: flex;
+  height: var(--fab-size);
+  width: var(--fab-size);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--site-accent);
+}
+.cart-fab-badge {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  display: flex;
+  height: 1.25rem;
+  min-width: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--site-accent);
+  padding: 0 0.3rem;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--site-navy);
+  font-variant-numeric: tabular-nums;
+}
+.cart-fab-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  line-height: 1.15;
+  transition: max-width 0.4s var(--site-ease-out), opacity 0.2s ease, padding 0.4s var(--site-ease-out);
+}
+@media (hover: hover) and (min-width: 640px) {
+  .cart-fab:hover, .cart-fab:focus-visible {
+    translate: 0 -2px;
+    box-shadow: 0 0 0 2px var(--site-accent), 0 22px 44px -16px rgba(11, 31, 63, 0.75);
+  }
+  .cart-fab:hover .cart-fab-label,
+  .cart-fab:focus-visible .cart-fab-label { max-width: 12rem; opacity: 1; padding-left: 1.25rem; }
+}
+
+/* WhatsApp and the product page quick-quote button stack above the cart. */
+.fab-whatsapp {
+  right: calc(var(--fab-right) + (var(--fab-size) - var(--wa-size)) / 2);
+  bottom: var(--fab-bottom);
+  transition: bottom 0.35s var(--site-ease-out);
+}
+html[data-cart-fab='on'] .fab-whatsapp { bottom: calc(var(--fab-bottom) + var(--fab-size) + var(--fab-gap)); }
+.fab-whatsapp-btn { height: var(--wa-size); width: var(--wa-size); }
+@keyframes fab-pulse { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(1.7); opacity: 0; } }
+.fab-whatsapp-pulse { animation: fab-pulse 1.6s cubic-bezier(0, 0, 0.2, 1) 1.2s 3 both; }
+@keyframes fab-tip-in { from { opacity: 0; translate: 8px 0; } to { opacity: 1; translate: 0 0; } }
+.fab-tip { animation: fab-tip-in 0.25s var(--site-ease-out) both; }
+.fab-quote {
+  right: var(--fab-right);
+  bottom: calc(var(--fab-bottom) + var(--wa-size) + var(--fab-gap));
+  transition: bottom 0.35s var(--site-ease-out);
+}
+html[data-cart-fab='on'] .fab-quote { bottom: calc(var(--fab-bottom) + var(--fab-size) + var(--wa-size) + var(--fab-gap) * 2); }
+
+@keyframes cart-card-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes cart-card-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.cart-added-card {
+  position: fixed;
+  z-index: 55;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(var(--fab-bottom) + var(--fab-size) + 0.75rem);
+  overflow: hidden;
+  border-radius: 1.25rem;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(14px);
+  padding: 0.875rem 0.875rem 1rem;
+  box-shadow: 0 24px 60px -20px rgba(11, 31, 63, 0.45), 0 0 0 1px rgba(242, 107, 29, 0.15);
+  animation: cart-card-in 0.4s var(--site-ease-out) both;
+  transform-origin: bottom right;
+}
+@media (min-width: 640px) {
+  .cart-added-card {
+    left: auto;
+    width: 22rem;
+    right: calc(var(--fab-right) + var(--fab-size) + 0.875rem);
+    bottom: var(--fab-bottom);
+  }
+}
+.cart-added-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--site-accent), var(--site-primary));
+  transform-origin: left;
+  animation: cart-card-progress 4.5s linear both;
+}
+.cart-added-card:hover .cart-added-progress,
+.cart-added-card:focus-within .cart-added-progress { animation-play-state: paused; }
+
+.cart-fly-dot {
+  position: fixed;
+  z-index: 60;
+  height: 1.5rem;
+  width: 1.5rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #ffd2b3, var(--site-accent) 55%, var(--site-accent-strong));
+  box-shadow: 0 0 0 4px rgba(242, 107, 29, 0.25), 0 10px 22px -6px rgba(11, 31, 63, 0.45);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cart-line, .cart-undo, .cart-badge-pop, .cart-fab, .cart-added-card, .fab-tip, .fab-whatsapp-pulse { animation: none !important; }
+  .cart-fab, .fab-whatsapp, .fab-quote, .cart-fab-label { transition: none !important; }
+}

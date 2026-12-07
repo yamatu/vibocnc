@@ -14,6 +14,9 @@ export interface ProductListingRecord {
   part_number: string;
   warranty_period: string;
   lead_time: string;
+  origin_country?: string;
+  technical_specs?: string;
+  datasheet_url?: string;
   weight_kg?: number | null;
   short_description: string;
   description: string;

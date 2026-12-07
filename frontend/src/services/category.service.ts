@@ -62,6 +62,42 @@ export interface CategoryCleanupResult {
   moved_products: number;
 }
 
+export interface RuleReclassifyRequest {
+  apply: boolean;
+  brand?: string;
+  only_other_parts?: boolean;
+  limit?: number;
+  after_id?: number;
+}
+
+export interface RuleReclassifyBreakdown {
+  target_path: string;
+  count: number;
+}
+
+export interface RuleReclassifySample {
+  product_id: number;
+  sku: string;
+  brand: string;
+  current_category: string;
+  target_path: string;
+  origin_country: string;
+  match_rule: string;
+}
+
+export interface RuleReclassifyResult {
+  apply: boolean;
+  processed: number;
+  matched: number;
+  moved: number;
+  origin_fixed: number;
+  specs_filled: number;
+  next_after_id: number;
+  has_more: boolean;
+  breakdown: RuleReclassifyBreakdown[];
+  samples: RuleReclassifySample[];
+}
+
 export interface CategoryDeletionImpact {
   category: CategoryReference;
   parent?: CategoryReference | null;
@@ -308,6 +344,16 @@ export class CategoryService {
     );
     if (response.data.success && response.data.data) return response.data.data;
     throw new Error(response.data.message || 'Category cleanup failed');
+  }
+
+  static async reclassifyByRules(payload: RuleReclassifyRequest): Promise<RuleReclassifyResult> {
+    const response = await apiClient.post<APIResponse<RuleReclassifyResult>>(
+      '/admin/categories/reclassify-by-rules',
+      payload,
+      { timeout: 120000 }
+    );
+    if (response.data.success && response.data.data) return response.data.data;
+    throw new Error(response.data.message || 'Rule reclassification failed');
   }
 
   // Get category tree (formatted for dropdowns)

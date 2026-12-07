@@ -113,17 +113,21 @@ export function Header() {
 
   const handleSearchInput = (value: string) => {
     setSearchQuery(value);
+    setSearchOpen(value.trim().length >= 2);
     fetchSuggestions(value);
   };
 
   // Close desktop search / user dropdowns on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (searchDropdownRef.current && !searchDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inDesktopSearch = searchDropdownRef.current?.contains(target);
+      const inMobileSearch = mobileSearchDropdownRef.current?.contains(target);
+      if (!inDesktopSearch && !inMobileSearch) {
         setSearchOpen(false);
         setSuggestions([]);
       }
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
       }
     };
@@ -231,9 +235,9 @@ export function Header() {
         </div>
       </div>
 
-      {/* Main Header: fixed height, so the page below never shifts */}
+      {/* Main Header Row 1: Logo + Wide Expanded Search Bar + Account/Cart Actions */}
       <div className="site-container">
-        <div className="flex h-16 items-center justify-between gap-2 sm:h-[4.5rem] sm:gap-4">
+        <div className="flex h-16 items-center justify-between gap-3 sm:h-[4.25rem] sm:gap-5">
           {/* Logo */}
           <Link prefetch={false} href={href('/')} className="group flex flex-shrink-0 items-center" aria-label="Vibocnc">
             {/* Keep the only high-priority image on the homepage reserved for the Hero LCP. */}
@@ -248,77 +252,47 @@ export function Header() {
             />
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden min-w-0 flex-1 items-center justify-center xl:flex" aria-label={t('header.primaryNavigation')}>
-            {navigation.map((item) => {
-              if (item.key === 'nav.categories') {
-                return <CategoriesDropdown key={item.key} active={isActive(item.href)} />;
-              }
-              if (item.key === 'nav.repair') {
-                return (
-                  <Link prefetch={false} key={item.key} href={href(item.href)} className="site-nav-cta" aria-current={isActive(item.href) ? 'page' : undefined}>
-                    <WrenchScrewdriverIcon className="h-4 w-4" aria-hidden="true" />
-                    {t(item.key)}
-                  </Link>
-                );
-              }
-              return (
-                <Link prefetch={false}
-                  key={item.key}
-                  href={href(item.href)}
-                  className="site-nav-link"
-                  aria-current={isActive(item.href) ? 'page' : undefined}
-                >
-                  {t(item.key)}
-                </Link>
-              );
-            })}
-          </nav>
+          {/* Centered Expanded Desktop Search Bar */}
+          <div className="relative hidden min-w-0 flex-1 max-w-2xl md:block" ref={searchDropdownRef}>
+            <form
+              onSubmit={handleSearch}
+              className="flex w-full items-center overflow-hidden rounded-full border border-slate-200/90 bg-slate-50/90 pl-4 pr-1.5 py-1 shadow-xs transition-all focus-within:border-[var(--site-primary)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--site-primary)]/15"
+            >
+              <MagnifyingGlassIcon className="mr-2.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <input
+                type="text"
+                aria-label={t('header.searchProducts')}
+                placeholder={t('header.searchProducts')}
+                value={searchQuery}
+                onFocus={() => {
+                  if (searchQuery.trim().length >= 2) setSearchOpen(true);
+                }}
+                onChange={(e) => handleSearchInput(e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="ml-2 inline-flex h-8 shrink-0 items-center rounded-full bg-[var(--site-primary)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--site-primary-hover)]"
+              >
+                {t('header.search')}
+              </button>
+            </form>
+
+            {searchOpen && searchQuery.trim().length >= 2 && (
+              <div className="site-popover absolute left-0 right-0 top-full z-50 mt-2 p-3">
+                {renderSuggestions()}
+              </div>
+            )}
+          </div>
 
           {/* Right Side Actions */}
-          <div className="flex flex-shrink-0 items-center gap-0.5 sm:gap-1">
-            {/* Search */}
-            <div className="relative hidden sm:block" ref={searchDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setSearchOpen(!searchOpen)}
-                aria-label={t('header.search')}
-                aria-expanded={searchOpen}
-                className="site-icon-btn"
-              >
-                <MagnifyingGlassIcon className="h-[1.35rem] w-[1.35rem]" />
-              </button>
-
-              {searchOpen && (
-                <div className="site-popover absolute right-0 top-full z-50 mt-3 w-[26rem] max-w-[calc(100vw-2rem)] p-4">
-                  <form onSubmit={handleSearch} className="flex items-center gap-2">
-                    <div className="relative min-w-0 flex-1">
-                      <MagnifyingGlassIcon className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                      <input
-                        type="text"
-                        aria-label={t('header.searchProducts')}
-                        placeholder={t('header.searchProducts')}
-                        value={searchQuery}
-                        onChange={(e) => handleSearchInput(e.target.value)}
-                        className="site-search-input"
-                        autoFocus
-                      />
-                    </div>
-                    <button type="submit" className="site-btn site-btn-primary site-btn-sm shrink-0">
-                      {t('header.search')}
-                    </button>
-                  </form>
-                  {renderSuggestions()}
-                </div>
-              )}
-            </div>
-
+          <div className="flex flex-shrink-0 items-center gap-1 sm:gap-1.5">
             {/* Track order (desktop) */}
             <Link prefetch={false}
               href={href('/track-order')}
               aria-label={t('header.trackOrder')}
               title={t('header.trackOrder')}
-              className="site-icon-btn hidden xl:inline-flex"
+              className="site-icon-btn !hidden md:!inline-flex"
             >
               <TruckIcon className="h-[1.35rem] w-[1.35rem]" />
             </Link>
@@ -345,11 +319,11 @@ export function Header() {
                   type="button"
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
                   aria-expanded={userMenuOpen}
-                  className="flex h-10 items-center gap-2 rounded-full pl-1 pr-1 text-slate-600 transition-colors hover:bg-[var(--site-primary-soft)] hover:text-[var(--site-primary)] xl:pr-3"
+                  className="flex h-10 items-center gap-2 rounded-full pl-1 pr-1 text-slate-600 transition-colors hover:bg-[var(--site-primary-soft)] hover:text-[var(--site-primary)] lg:pr-3"
                 >
                   <UserCircleIcon className="h-7 w-7" />
-                  <span className="hidden max-w-[9rem] truncate whitespace-nowrap text-sm font-semibold xl:inline">{customer.full_name}</span>
-                  <ChevronDownIcon className={cn('hidden h-4 w-4 transition-transform duration-300 xl:block', userMenuOpen && 'rotate-180')} />
+                  <span className="hidden max-w-[9rem] truncate whitespace-nowrap text-sm font-semibold lg:inline">{customer.full_name}</span>
+                  <ChevronDownIcon className={cn('hidden h-4 w-4 transition-transform duration-300 lg:block', userMenuOpen && 'rotate-180')} />
                 </button>
 
                 {userMenuOpen && (
@@ -375,17 +349,16 @@ export function Header() {
               </div>
             ) : (
               <>
-                {/* xl–2xl: compact icon; 2xl+: full buttons */}
                 <Link prefetch={false}
                   href="/login"
                   aria-label={t('header.login')}
                   title={t('header.login')}
-                  className="site-icon-btn hidden xl:inline-flex 2xl:hidden"
+                  className="site-icon-btn !hidden md:!inline-flex lg:!hidden"
                 >
                   <UserCircleIcon className="h-[1.45rem] w-[1.45rem]" />
                 </Link>
-                <div className="hidden items-center gap-1 2xl:flex">
-                  <span className="mx-1 h-6 w-px bg-slate-200" aria-hidden="true" />
+                <div className="hidden items-center gap-1.5 lg:flex">
+                  <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
                   <Link prefetch={false} href="/login" className="site-nav-link">
                     {t('header.login')}
                   </Link>
@@ -396,13 +369,13 @@ export function Header() {
               </>
             )}
 
-            {/* Mobile menu button */}
+            {/* Mobile menu button (only shown below desktop lg breakpoint) */}
             <button
               type="button"
               aria-label={mobileMenuOpen ? t('header.closeMenu') : t('header.openMenu')}
               aria-controls="responsive-navigation"
               aria-expanded={mobileMenuOpen}
-              className="site-icon-btn xl:hidden"
+              className="site-icon-btn lg:!hidden"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             >
               {mobileMenuOpen ? (
@@ -415,34 +388,79 @@ export function Header() {
         </div>
       </div>
 
+      {/* Main Header Row 2: Spacious Desktop Navigation Bar */}
+      <div className="hidden border-t border-slate-100 bg-white/95 lg:block">
+        <div className="site-container">
+          <nav className="flex h-11 items-center justify-between gap-4" aria-label={t('header.primaryNavigation')}>
+            <div className="flex items-center gap-1">
+              {navigation
+                .filter((item) => item.key !== 'nav.repair')
+                .map((item) => {
+                  if (item.key === 'nav.categories') {
+                    return <CategoriesDropdown key={item.key} active={isActive(item.href)} />;
+                  }
+                  return (
+                    <Link prefetch={false}
+                      key={item.key}
+                      href={href(item.href)}
+                      className="site-nav-link"
+                      aria-current={isActive(item.href) ? 'page' : undefined}
+                    >
+                      {t(item.key)}
+                    </Link>
+                  );
+                })}
+            </div>
+            {navigation
+              .filter((item) => item.key === 'nav.repair')
+              .map((item) => (
+                <Link prefetch={false} key={item.key} href={href(item.href)} className="site-nav-cta !py-1.5 text-xs sm:text-sm" aria-current={isActive(item.href) ? 'page' : undefined}>
+                  <WrenchScrewdriverIcon className="h-4 w-4" aria-hidden="true" />
+                  {t(item.key)}
+                </Link>
+              ))}
+          </nav>
+        </div>
+      </div>
+
+      {/* Always-expanded search strip on mobile screens */}
+      <div className="border-t border-slate-100 bg-white/95 py-2 md:hidden" ref={mobileSearchDropdownRef}>
+        <div className="site-container">
+          <form onSubmit={handleSearch} className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input
+                type="text"
+                aria-label={t('header.searchProducts')}
+                placeholder={t('header.searchProducts')}
+                value={searchQuery}
+                onFocus={() => {
+                  if (searchQuery.trim().length >= 2) setSearchOpen(true);
+                }}
+                onChange={(e) => handleSearchInput(e.target.value)}
+                className="w-full rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[var(--site-primary)] focus:bg-white focus:outline-none"
+              />
+            </div>
+            <button type="submit" className="site-btn site-btn-primary site-btn-sm shrink-0 rounded-full">
+              {t('header.search')}
+            </button>
+          </form>
+          {searchOpen && searchQuery.trim().length >= 2 && (
+            <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+              {renderSuggestions()}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Mobile Navigation */}
       {mobileMenuOpen && (
         <nav
           id="responsive-navigation"
-          className="site-mobile-nav max-h-[calc(100dvh-6.25rem)] overflow-y-auto overscroll-contain border-t border-slate-200/80 bg-white xl:hidden"
+          className="site-mobile-nav max-h-[calc(100dvh-6.25rem)] overflow-y-auto overscroll-contain border-t border-slate-200/80 bg-white lg:hidden"
           aria-label={t('header.mobileNavigation')}
         >
           <div className="site-container space-y-1 py-4">
-            {/* Mobile Search */}
-            <div className="pb-3" ref={mobileSearchDropdownRef}>
-              <form onSubmit={handleSearch} className="flex items-center gap-2">
-                <div className="relative min-w-0 flex-1">
-                  <MagnifyingGlassIcon className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                  <input
-                    type="text"
-                    aria-label={t('header.searchProducts')}
-                    placeholder={t('header.searchProducts')}
-                    value={searchQuery}
-                    onChange={(e) => handleSearchInput(e.target.value)}
-                    className="site-search-input"
-                  />
-                </div>
-                <button type="submit" className="site-btn site-btn-primary site-btn-sm shrink-0">
-                  {t('header.search')}
-                </button>
-              </form>
-              {renderSuggestions()}
-            </div>
 
             {navigation.map((item) => {
               if (item.key === 'nav.categories') {

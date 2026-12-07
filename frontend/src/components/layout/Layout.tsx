@@ -5,7 +5,7 @@ import Header from './Header';
 import Footer from './Footer';
 import WhatsAppButton from '../ui/WhatsAppButton';
 import MobileLanguageSwitcher from './MobileLanguageSwitcher';
-import FloatingCartButton from '../cart/FloatingCartButton';
+import FloatingCart from '../cart/FloatingCart';
 import { CartSidebar } from '../cart/CartSidebar';
 
 interface LayoutProps {
@@ -22,7 +22,7 @@ export default function Layout({ children }: LayoutProps) {
       <Footer />
       <MobileLanguageSwitcher />
       <WhatsAppButton />
-      <FloatingCartButton />
+      <FloatingCart />
       <CartSidebar />
     </div>
   );

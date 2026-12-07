@@ -16,6 +16,7 @@ import {
   commercePolicyReturnShippingText,
 } from '@/lib/commerce-policy';
 import { buildProductFaqs } from '@/lib/product-content';
+import { resolveBrandOriginCountry } from '@/lib/brand-origin';
 
 const PUBLIC_SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://vibocnc.com').replace(/\/+$/, '');
 
@@ -302,7 +303,7 @@ export function ProductSEO({ product, category, categoryBreadcrumb, baseUrl = PU
       "@id": productUrl
     },
     "itemCondition": mapConditionType(product.condition_type),
-    "countryOfOrigin": product.origin_country || undefined,
+    "countryOfOrigin": resolveBrandOriginCountry(product.origin_country, product.brand) || undefined,
     "datePublished": product.created_at || undefined,
     "dateModified": product.updated_at || undefined,
     "keywords": [product.sku, product.part_number, product.brand, semanticCategory].filter(Boolean).join(', '),

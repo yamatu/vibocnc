@@ -53,9 +53,9 @@ export interface OrderStatusDistribution {
 
 export class DashboardService {
   // Admin: Get dashboard statistics
-  static async getDashboardStats(): Promise<DashboardStats> {
+  static async getDashboardStats(refresh: boolean = false): Promise<DashboardStats> {
     const response = await apiClient.get<APIResponse<DashboardStats>>(
-      '/admin/dashboard/stats'
+      refresh ? '/admin/dashboard/stats?refresh=1' : '/admin/dashboard/stats'
     );
 
     if (response.data.success && response.data.data) {
@@ -92,9 +92,12 @@ export class DashboardService {
   }
 
   // Get revenue data for charts
-  static async getRevenueData(period: 'week' | 'month' | 'year' = 'month'): Promise<RevenueData[]> {
+  static async getRevenueData(
+    period: 'week' | 'month' | 'year' = 'month',
+    refresh: boolean = false
+  ): Promise<RevenueData[]> {
     const response = await apiClient.get<APIResponse<RevenueData[]>>(
-      `/admin/dashboard/revenue?period=${period}`
+      `/admin/dashboard/revenue?period=${period}${refresh ? '&refresh=1' : ''}`
     );
 
     if (response.data.success && response.data.data) {

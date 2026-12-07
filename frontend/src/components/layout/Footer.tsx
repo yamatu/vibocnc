@@ -11,7 +11,8 @@ import {
 } from '@heroicons/react/24/outline';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { FaFacebookF, FaInstagram, FaLinkedinIn, FaPaypal, FaXTwitter } from 'react-icons/fa6';
+import { FaFacebookF, FaInstagram, FaLinkedinIn, FaXTwitter } from 'react-icons/fa6';
+import PaymentMethodBadges from '@/components/common/PaymentMethodBadges';
 import { queryKeys } from '@/lib/react-query';
 import type { SocialMediaURLKey } from '@/lib/social-media';
 import type { SocialMediaSettings } from '@/types';
@@ -271,12 +272,10 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
               </button>
             </form>
           </div>
-          <div className="flex shrink-0 items-center gap-3 text-sm text-slate-300">
+          <div className="flex shrink-0 flex-col gap-2 text-sm text-slate-300 lg:items-end">
             <span>{t('footer.weAccept')}</span>
-            <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 font-semibold text-[#003087] shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6)]">
-              <FaPaypal className="h-6 w-6" aria-hidden="true" />
-              PayPal
-            </span>
+            <PaymentMethodBadges />
+            <span className="text-xs text-slate-400">{t('footer.paymentNote')}</span>
           </div>
         </div>
       </div>

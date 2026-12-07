@@ -19,19 +19,13 @@ export function AuthGuard({ children, requiredRole, fallback }: AuthGuardProps) 
   const [initialized, setInitialized] = useState(false);
 
   useEffect(() => {
-    // Check authentication status on mount
     setInitialized(true);
-    checkAuth();
+    void checkAuth();
   }, [checkAuth]);
 
   useEffect(() => {
-    // Avoid redirects on the very first effect flush.
-    // Without this, a page refresh on a deep admin route can briefly see
-    // isAuthenticated=false before checkAuth flips isLoading=true, causing
-    // a client redirect to /admin/login and then middleware bounces back to /admin.
     if (!initialized) return;
 
-    // Only redirect after auth check is complete and we're not loading
     if (!isLoading) {
       if (!isAuthenticated) {
         router.push('/admin/login');
@@ -46,8 +40,8 @@ export function AuthGuard({ children, requiredRole, fallback }: AuthGuardProps) 
     }
   }, [initialized, isAuthenticated, user, requiredRole, router, hasRole, isLoading]);
 
-  // Show loading while checking auth or if not authenticated
-  if (isLoading || !isAuthenticated || (requiredRole && !hasRole(requiredRole))) {
+  // Only show the cold-start screen if we have not yet authenticated or lack role.
+  if ((!isAuthenticated && (isLoading || !initialized)) || !isAuthenticated || (requiredRole && !hasRole(requiredRole))) {
     return fallback || <AuthGuardFallback />;
   }
 
@@ -56,10 +50,18 @@ export function AuthGuard({ children, requiredRole, fallback }: AuthGuardProps) 
 
 function AuthGuardFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-        <p className="mt-4 text-gray-600">Checking authentication...</p>
+    <div className="min-h-screen flex items-center justify-center bg-[#09111f] text-slate-200 px-4">
+      <div className="flex flex-col items-center gap-4">
+        <div className="relative flex h-12 w-12 items-center justify-center">
+          <span className="absolute inset-0 rounded-2xl bg-blue-500/20 animate-ping" />
+          <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-blue-500/30">
+            <span className="h-5 w-5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+          </div>
+        </div>
+        <div className="text-center">
+          <p className="text-sm font-semibold tracking-wide text-white">Vibocnc Control Center</p>
+          <p className="mt-1 text-xs text-slate-400">Verifying workspace session...</p>
+        </div>
       </div>
     </div>
   );

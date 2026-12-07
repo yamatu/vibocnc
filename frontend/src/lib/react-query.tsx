@@ -11,6 +11,7 @@ function makeQueryClient() {
         // With SSR, we usually want to set some default staleTime
         // above 0 to avoid refetching immediately on the client
         staleTime: 60 * 1000, // 1 minute
+        gcTime: 10 * 60 * 1000, // keep cached data warm across fast admin route switches
         retry: (failureCount, error: unknown) => {
           // Don't retry on 4xx errors
           const status = (error as { response?: { status?: number } })?.response?.status;
@@ -22,6 +23,7 @@ function makeQueryClient() {
           return failureCount < 1;
         },
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       },
       mutations: {
         retry: false,

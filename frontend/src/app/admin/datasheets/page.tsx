@@ -209,6 +209,18 @@ function AdminDatasheetPageInner() {
           </p>
         </div>
 
+        <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          {zh ? (
+            <>
+              <strong>已集成到 AI 智能优化：</strong>Datasheets.com 参数检索现已自动整合进「产品管理 → AI 智能优化」及单品编辑页 AI 一键优化流程（与原厂型号规则、联网搜索联合执行），侧边栏独立入口已简化隐藏。本页面保留用于管理 API Key、月度配额设置与手动单条查询诊断。
+            </>
+          ) : (
+            <>
+              <strong>Integrated into AI Smart Optimize:</strong> Datasheets.com lookup now runs automatically inside the unified AI optimization pipeline on the Products and Edit Product pages (alongside OEM catalog rules and web search). This page remains active for API credentials, monthly quota configuration, and manual single-part diagnostics.
+            </>
+          )}
+        </div>
+
         <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {zh ? (
             <>

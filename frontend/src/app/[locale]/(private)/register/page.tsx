@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import Link from 'next/link';
+import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
 import { toast } from 'react-hot-toast';
 import { useCustomer } from '@/store/customer.store';
 import { EmailService } from '@/services/email.service';
@@ -234,6 +235,10 @@ export default function RegisterPage() {
                 Already have an account?{' '}
                 <Link href="/login" className="site-link-accent">Sign in</Link>
               </p>
+            </div>
+
+            <div className="mb-8">
+              <GoogleAuthButton returnUrl="/account" label="Sign up with Google" dividerText="or register with email" />
             </div>
 
             <form className="space-y-7" onSubmit={handleSubmit(onSubmit)}>

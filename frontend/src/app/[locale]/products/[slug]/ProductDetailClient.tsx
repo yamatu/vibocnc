@@ -38,11 +38,13 @@ import { useCartStore } from '@/store/cart.store';
 import { buildQuoteProductContext, useQuoteModalStore } from '@/store/quote-modal.store';
 import { useRouter } from 'next/navigation';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
+import QuantityPicker from '@/components/cart/QuantityPicker';
 import { hasTranslationForLocale, localizeCategoryContent, localizeProductContent } from '@/lib/i18n/content';
 import { buildSemanticProductName, inferProductTypeLabel } from '@/lib/product-seo';
 import MarkdownContent from '@/components/content/MarkdownContent';
 import { descriptionParameterKeys, normalizeDescriptionParameterKey } from '@/lib/product-description-parameters';
 import { stripDuplicateGeneratedSections } from '@/lib/product-description';
+import { resolveBrandOriginCountry } from '@/lib/brand-origin';
 import {
   buildProductFaqs,
   customCompatibilityInfo,
@@ -146,9 +148,7 @@ export default function ProductDetailClient({
   const shownLeadTime = resolveLeadTime(initialProduct?.lead_time, policy);
   const shownWarranty = resolveWarrantyPeriod(initialProduct?.warranty_period, policy);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [hasMounted, setHasMounted] = useState(false);
-  useEffect(() => setHasMounted(true), []);
-  const [quantity] = useState(1);
+  const [quantity, setQuantity] = useState(1);
 
   const [shippingCountry, setShippingCountry] = useState('');
   const [shippingQuote, setShippingQuote] = useState<ShippingQuote | null>(null);
@@ -159,7 +159,7 @@ export default function ProductDetailClient({
   const countryInputRef = useRef<HTMLInputElement>(null);
   const countryDropdownRef = useRef<HTMLDivElement>(null);
 
-  const { addItem, itemCount: cartItemCount } = useCartStore();
+  const { addItem } = useCartStore();
   const openQuoteModal = useQuoteModalStore((state) => state.openQuoteModal);
   const router = useRouter();
 
@@ -434,24 +434,35 @@ export default function ProductDetailClient({
   const computedHeading = buildSemanticProductName(semanticProduct) || headingParts.join(' ').replace(/\s+/g, ' ').trim();
   const canPurchase = hasProductPrice(product);
 
+  const resolvedOriginCountry = resolveBrandOriginCountry(product.origin_country, product.brand);
+
   const getFallbackDescription = () => {
-    const sku = product.sku || '';
+    const sku = product.part_number || product.sku || '';
     const price = product.price ? formatCurrency(product.price) : '';
-    const stockText = product.stock_quantity && product.stock_quantity > 0 ? 'In stock and ready to ship.' : 'Available for order with fast handling.';
+    const stockText = product.stock_quantity && product.stock_quantity > 0 ? 'In stock and ready to ship.' : 'Available for order with fast global dispatch.';
+    const originClause = resolvedOriginCountry ? ` Manufactured by ${brandName || 'the OEM'} (${resolvedOriginCountry} engineering/origin standard).` : '';
     const templates: Record<string, string> = {
-      'Power Supply': `${brandName ? brandName + ' ' : ''}${sku} Power Supply Unit delivers reliable power for CNC systems. Industrial-grade design with short-circuit protection and status indicators. ${stockText} ${price ? `Priced at ${price}.` : ''}`,
-      'Servo': `${brandName ? brandName + ' ' : ''}${sku} Servo component provides precise motion control with advanced feedback and fault diagnostics. Ideal for high-precision CNC applications. ${stockText} ${price ? `Current price: ${price}.` : ''}`,
-      'Motor': `${brandName ? brandName + ' ' : ''}${sku} Motor ensures high-efficiency performance and stable torque for continuous operation in demanding environments. ${stockText}`,
-      'Interface': `${brandName ? brandName + ' ' : ''}${sku} Interface Board ensures robust signal processing and EMI protection, enabling reliable communication in automation systems. ${stockText}`,
-      'PCB': `${brandName ? brandName + ' ' : ''}${sku} Control PCB for CNC systems, engineered for reliability and long service life. ${stockText}`,
+      'Power Supply': `${brandName ? brandName + ' ' : ''}${sku} Power Supply Unit delivers reliable regulated power for CNC and industrial control systems.${originClause} ${stockText} ${price ? `Priced at ${price}.` : ''}`,
+      'Servo': `${brandName ? brandName + ' ' : ''}${sku} Servo drive/component provides precise motion control with integrated diagnostics for CNC and factory automation.${originClause} ${stockText} ${price ? `Current price: ${price}.` : ''}`,
+      'Motor': `${brandName ? brandName + ' ' : ''}${sku} Industrial Motor delivers consistent torque and reliable service life in automated machinery.${originClause} ${stockText}`,
+      'Interface': `${brandName ? brandName + ' ' : ''}${sku} Interface Module supports stable signal transmission and EMI immunity in industrial control cabinets.${originClause} ${stockText}`,
+      'PCB': `${brandName ? brandName + ' ' : ''}${sku} Control PCB Board for CNC and industrial automation maintenance.${originClause} ${stockText}`,
     };
     const key = Object.keys(templates).find(k => categoryName.toLowerCase().includes(k.toLowerCase()));
-    return key ? templates[key] : `${brandName ? brandName + ' ' : ''}${sku} ${categoryName} for CNC and industrial automation. ${stockText}`;
+    return key ? templates[key] : `${brandName ? brandName + ' ' : ''}${sku} ${categoryName} engineered for industrial automation and CNC equipment maintenance.${originClause} ${stockText}`;
   };
 
   const specs = parseTechnicalSpecs(product.technical_specs);
   const reviewSummary = summarizeReviews(product.reviews);
-  const rawDescription = product.description && product.description.trim().length > 0
+  const hasLegacyStubCopy = (text?: string) => {
+    const lower = String(text || '').toLowerCase();
+    return (
+      lower.includes('the supplied record identifies') ||
+      lower.includes('no verified brand, product type') ||
+      lower.includes('confirm the sku, model, and part number before ordering')
+    );
+  };
+  const rawDescription = product.description && product.description.trim().length > 0 && !hasLegacyStubCopy(product.description)
     ? product.description
     : getFallbackDescription();
   // Legacy generated copy repeated facts that already have their own sections.
@@ -474,7 +485,25 @@ export default function ProductDetailClient({
   const installationText = customInstallationGuide(product);
   const maintenanceText = customMaintenanceTips(product);
   const describedParameters = descriptionParameterKeys(descriptionToShow);
-  const extraSpecs = extraSpecRows(specs, product).filter(([key]) => !describedParameters.has(normalizeDescriptionParameterKey(key)));
+  const specHiddenKeys = new Set([
+    'brand',
+    'manufacturer',
+    'partnumber',
+    'partno',
+    'mpn',
+    'sku',
+    'model',
+    'warranty',
+    'warrantyperiod',
+    'leadtime',
+    'deliverytime',
+    'origincountry',
+    'countryoforigin',
+  ]);
+  const extraSpecs = extraSpecRows(specs, product).filter(([key]) => {
+    const normalized = normalizeDescriptionParameterKey(key);
+    return !describedParameters.has(normalized) && !specHiddenKeys.has(normalized.replace(/[^a-z0-9]/g, ''));
+  });
   const resourceLinks = [
     product.datasheet_url ? { href: product.datasheet_url, label: 'Datasheet' } : null,
     product.manual_url ? { href: product.manual_url, label: 'Manual' } : null,
@@ -583,8 +612,19 @@ export default function ProductDetailClient({
               </div>
 
               {/* Actions: balanced 2x2 grid for priced parts (purchase + quote/WhatsApp), 2-col for quote-only parts. */}
+              {canPurchase && (
+                <div className="mt-5 flex flex-wrap items-center gap-3 sm:mt-6">
+                  <span className="text-sm font-semibold text-slate-700">{t('order.quantity')}</span>
+                  <QuantityPicker value={quantity} onChange={setQuantity} label={t('order.quantity')} />
+                  {quantity > 1 && (
+                    <span className="text-sm text-slate-500">
+                      = <span className="font-bold tabular-nums text-slate-900">{formatCurrency(product.price * quantity)}</span>
+                    </span>
+                  )}
+                </div>
+              )}
               {canPurchase ? (
-                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:mt-6 sm:grid-cols-2 sm:gap-3">
+                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
                   <button
                     type="button"
                     onClick={handleBuyNow}
@@ -822,14 +862,12 @@ export default function ProductDetailClient({
                     <dt className="text-xs text-slate-500 sm:text-sm">SKU</dt>
                     <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{product.sku}</dd>
                   </div>
-                  <div>
-                    <dt className="text-xs text-slate-500 sm:text-sm">{t('product.brand')}</dt>
-                    <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{brandName || '-'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500 sm:text-sm">{t('product.partNumber')}</dt>
-                    <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{product.part_number || product.sku}</dd>
-                  </div>
+                  {product.model && product.model !== (product.part_number || product.sku) && (
+                    <div>
+                      <dt className="text-xs text-slate-500 sm:text-sm">Model</dt>
+                      <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{product.model}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-xs text-slate-500 sm:text-sm">{t('product.category')}</dt>
                     <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{categoryName}</dd>
@@ -838,14 +876,16 @@ export default function ProductDetailClient({
                     <dt className="text-xs text-slate-500 sm:text-sm">{t('product.condition')}</dt>
                     <dd className="mt-0.5 break-words text-sm font-semibold capitalize text-slate-950 sm:mt-1">{product.condition_type || 'new'}</dd>
                   </div>
-                  <div>
-                    <dt className="text-xs text-slate-500 sm:text-sm">{t('product.warranty')}</dt>
-                    <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{shownWarranty}</dd>
-                  </div>
-                  {product.origin_country && (
+                  {resolvedOriginCountry && (
                     <div>
                       <dt className="text-xs text-slate-500 sm:text-sm">{t('product.origin')}</dt>
-                      <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{product.origin_country}</dd>
+                      <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{resolvedOriginCountry}</dd>
+                    </div>
+                  )}
+                  {product.weight && product.weight > 0 && (
+                    <div>
+                      <dt className="text-xs text-slate-500 sm:text-sm">Weight</dt>
+                      <dd className="mt-0.5 break-words text-sm font-semibold text-slate-950 sm:mt-1">{product.weight} kg</dd>
                     </div>
                   )}
                   {product.certifications && (
@@ -996,17 +1036,13 @@ export default function ProductDetailClient({
         </div>
       </div>
 
-      {/* Floating Quick-Quote Button (automatically shifts above FloatingCartButton when cart is non-empty) */}
+      {/* Floating quick-quote button: .fab-quote stacks it above the WhatsApp and cart buttons. */}
       <button
         type="button"
         onClick={handleOpenQuoteModal}
         aria-label={`${t('product.requestQuote')}: ${product.sku}`}
         title={`${t('product.requestQuote')} (${product.sku})`}
-        className={`fixed right-3 z-40 inline-flex items-center gap-2 rounded-full bg-slate-950 px-3.5 py-3 text-sm font-semibold text-white shadow-2xl ring-2 ring-orange-400/90 transition-all duration-200 hover:scale-105 hover:bg-[var(--site-primary)] active:scale-95 sm:right-6 sm:px-4 ${
-          hasMounted && cartItemCount > 0
-            ? 'bottom-[calc(env(safe-area-inset-bottom)+9rem)] sm:bottom-[11.5rem]'
-            : 'bottom-[calc(env(safe-area-inset-bottom)+5rem)] sm:bottom-[6.5rem]'
-        }`}
+        className="fab-quote fixed z-40 inline-flex items-center gap-2 rounded-full bg-slate-950 px-3.5 py-3 text-sm font-semibold text-white shadow-2xl ring-2 ring-orange-400/90 transition-all duration-200 hover:scale-105 hover:bg-[var(--site-primary)] active:scale-95 sm:px-4"
       >
         <EnvelopeIcon className="h-5 w-5 shrink-0 text-orange-300" />
         <span className="hidden sm:inline">{t('product.getQuote')}</span>

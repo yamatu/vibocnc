@@ -1,9 +1,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { hasProductPrice } from '@/lib/utils';
 import type { Product, CartItem } from '@/types';
 
-function notifySuccess(message: string) {
-  void import('react-hot-toast').then(({ toast }) => toast.success(message));
+/** Upper bound for a single cart line; protects against typos like 10000 in the qty field. */
+export const CART_MAX_QUANTITY = 999;
+
+/** Last add-to-cart event; drives the floating cart's "Added to cart" card and fly animation. */
+export interface CartAddedEvent {
+  product: Product;
+  /** Quantity added by this action. */
+  quantity: number;
+  /** Quantity of this product now in the cart. */
+  lineQuantity: number;
+  /** Timestamp, so adding the same product twice still triggers a new event. */
+  at: number;
 }
 
 interface CartState {
@@ -11,16 +22,20 @@ interface CartState {
   isOpen: boolean;
   total: number;
   itemCount: number;
+  lastAdded: CartAddedEvent | null;
 }
 
 interface CartActions {
   addItem: (product: Product, quantity?: number) => void;
   removeItem: (productId: number) => void;
+  /** Put a previously removed line back (used by "Undo"), silently and at its old position. */
+  restoreItem: (item: CartItem, index?: number) => void;
   updateQuantity: (productId: number, quantity: number) => void;
   clearCart: () => void;
   toggleCart: () => void;
   openCart: () => void;
   closeCart: () => void;
+  clearLastAdded: () => void;
   calculateTotal: () => void;
   getItemQuantity: (productId: number) => number;
   isInCart: (productId: number) => boolean;
@@ -34,50 +49,58 @@ export const useCartStore = create<CartState & CartActions>()(
       isOpen: false,
       total: 0,
       itemCount: 0,
+      lastAdded: null,
 
       // Actions
       addItem: (product, quantity = 1) => {
-        if (!product || Number(product.price) <= 0) {
+        if (!hasProductPrice(product)) {
           void import('react-hot-toast').then(({ toast }) => toast.error('Please contact us for a quote before ordering this product.'));
           return;
         }
+
+        const addQty = Math.max(1, Math.floor(Number(quantity) || 1));
         const { items } = get();
         const existingItem = items.find(item => item.product.id === product.id);
+        let lineQuantity: number;
 
         if (existingItem) {
-          // Update quantity if item already exists
-          const newQuantity = existingItem.quantity + quantity;
+          lineQuantity = Math.min(CART_MAX_QUANTITY, existingItem.quantity + addQty);
           set(state => ({
             items: state.items.map(item =>
               item.product.id === product.id
-                ? { ...item, quantity: newQuantity }
+                ? { ...item, quantity: lineQuantity }
                 : item
             )
           }));
-          notifySuccess(`Updated ${product.name} quantity in cart`);
         } else {
-          // Add new item
+          lineQuantity = Math.min(CART_MAX_QUANTITY, addQty);
           set(state => ({
-            items: [...state.items, { product, quantity }]
+            items: [...state.items, { product, quantity: lineQuantity }]
           }));
-          notifySuccess(`Added ${product.name} to cart`);
         }
 
+        // Feedback is shown by the floating cart (bottom-right), not a toast.
+        set({ lastAdded: { product, quantity: addQty, lineQuantity, at: Date.now() } });
         get().calculateTotal();
       },
 
       removeItem: (productId) => {
-        const { items } = get();
-        const item = items.find(item => item.product.id === productId);
-        
         set(state => ({
           items: state.items.filter(item => item.product.id !== productId)
         }));
 
-        if (item) {
-          notifySuccess(`Removed ${item.product.name} from cart`);
-        }
+        get().calculateTotal();
+      },
 
+      restoreItem: (item, index) => {
+        if (!item || !hasProductPrice(item.product)) return;
+        set(state => {
+          if (state.items.some(i => i.product.id === item.product.id)) return state;
+          const next = [...state.items];
+          const at = typeof index === 'number' && index >= 0 && index <= next.length ? index : next.length;
+          next.splice(at, 0, item);
+          return { items: next };
+        });
         get().calculateTotal();
       },
 
@@ -87,10 +110,12 @@ export const useCartStore = create<CartState & CartActions>()(
           return;
         }
 
+        const safeQuantity = Math.min(CART_MAX_QUANTITY, Math.floor(quantity));
+
         set(state => ({
           items: state.items.map(item =>
             item.product.id === productId
-              ? { ...item, quantity }
+              ? { ...item, quantity: safeQuantity }
               : item
           )
         }));
@@ -99,23 +124,28 @@ export const useCartStore = create<CartState & CartActions>()(
       },
 
       clearCart: () => {
-        set({ 
-          items: [], 
-          total: 0, 
-          itemCount: 0 
+        set({
+          items: [],
+          total: 0,
+          itemCount: 0,
+          lastAdded: null,
         });
       },
 
       toggleCart: () => {
-        set(state => ({ isOpen: !state.isOpen }));
+        set(state => ({ isOpen: !state.isOpen, lastAdded: state.isOpen ? state.lastAdded : null }));
       },
 
       openCart: () => {
-        set({ isOpen: true });
+        set({ isOpen: true, lastAdded: null });
       },
 
       closeCart: () => {
         set({ isOpen: false });
+      },
+
+      clearLastAdded: () => {
+        set({ lastAdded: null });
       },
 
       calculateTotal: () => {
@@ -141,14 +171,18 @@ export const useCartStore = create<CartState & CartActions>()(
     }),
     {
       name: 'cart-storage',
-      partialize: (state) => ({ 
+      partialize: (state) => ({
         items: state.items,
         total: state.total,
         itemCount: state.itemCount
       }),
       onRehydrateStorage: () => (state) => {
-        // Recalculate total after rehydration
+        // Strip unpriced items saved by older versions, then recalculate totals.
         if (state) {
+          const validItems = state.items.filter((item) => hasProductPrice(item?.product));
+          if (validItems.length !== state.items.length) {
+            state.items = validItems;
+          }
           state.calculateTotal();
         }
       },
@@ -166,6 +200,7 @@ export const useCart = () => {
     itemCount: store.itemCount,
     addItem: store.addItem,
     removeItem: store.removeItem,
+    restoreItem: store.restoreItem,
     updateQuantity: store.updateQuantity,
     clearCart: store.clearCart,
     toggleCart: store.toggleCart,
