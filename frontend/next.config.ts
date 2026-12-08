@@ -30,10 +30,14 @@ const nextConfig: NextConfig = {
 
   experimental: {
     optimizePackageImports: ['@heroicons/react', 'lucide-react', 'react-icons'],
-    // Inline the (single, ~24 KiB brotli) Tailwind stylesheet into the HTML so
-    // first paint no longer waits for two render-blocking CSS requests.
-    inlineCss: true,
+    // inlineCss was turned off: it repeated ~205 KB of CSS inside every HTML
+    // response (500k+ product pages), which browsers and crawlers cannot cache.
   },
+
+  // Resolve metadata before streaming for every user agent, so <title>,
+  // description, canonical and robots always land inside <head>. Without this,
+  // uncached renders streamed them into <body> for non-listed crawlers.
+  htmlLimitedBots: /.*/,
 
   // Silence workspace root inference warning when monorepo-like structure exists
   outputFileTracingRoot: path.join(__dirname, '..'),

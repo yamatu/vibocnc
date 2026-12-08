@@ -102,7 +102,6 @@ export default function PaymentMethodBadges({ size = 'md', className = '', outli
               outlined ? 'ring-1 ring-slate-200' : ''
             }`}
           >
-            <title>{m.label}</title>
             {m.art}
           </svg>
         </li>

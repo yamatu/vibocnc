@@ -848,7 +848,7 @@ export default function ProductDetailClient({
               <h2 className="mb-3 text-lg font-semibold text-slate-950 sm:mb-4 sm:text-xl">{t('product.description')}</h2>
               <div className="site-detail-panel p-4 sm:p-6">
                 <div className="product-description max-w-none break-words text-[15px] leading-relaxed text-slate-700 sm:text-base">
-                  <MarkdownContent content={descriptionToShow} minHeadingLevel={2} />
+                  <MarkdownContent content={descriptionToShow} minHeadingLevel={3} />
                 </div>
               </div>
             </section>

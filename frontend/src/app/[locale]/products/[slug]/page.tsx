@@ -82,6 +82,15 @@ function toAbsoluteUrl(url: string | undefined, baseUrl: string): string {
   return `${baseUrl}${value.startsWith('/') ? value : `/${value}`}`;
 }
 
+// Same backend SKU placeholder JPEG (800x728) the Product structured data uses,
+// so products without photos still get an og:image / twitter preview.
+function getProductImageFallbackUrl(product: Product, baseUrl: string): string {
+  const sku = normalizeWhitespace(product.sku);
+  if (!sku) return `${baseUrl}/images/default-product.svg`;
+  const safeSku = sku.replace(/[\\/]+/g, '-').replace(/\s+/g, '-');
+  return `${baseUrl}/api/v1/public/products/default-image/${encodeURIComponent(safeSku)}?sku=${encodeURIComponent(sku)}`;
+}
+
 function buildMetadataTitle(product: Product): string {
   const explicit = trimMetaTitle(withoutSiteNameSuffix(product.meta_title || ''), 58);
   const semanticCategory = inferProductTypeLabel(product);
@@ -157,12 +166,15 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
         ? product.image_urls
         : (product.images || []);
     const semanticImageAlt = `${[product.brand, product.sku, inferProductTypeLabel(product)].filter(Boolean).join(' ')} product image`;
-    const images = productImages.map((img) => ({
+    const productImageEntries = productImages.map((img) => ({
       url: toAbsoluteUrl(typeof img === 'string' ? img : img?.url || '/images/default-product.svg', baseUrl),
       width: 800,
       height: 600,
       alt: semanticImageAlt,
     }));
+    const images = productImageEntries.length > 0
+      ? productImageEntries
+      : [{ url: getProductImageFallbackUrl(product, baseUrl), width: 800, height: 728, alt: semanticImageAlt }];
 
     // Placeholder/template meta copy is rejected in favour of the real record
     // copy, and the warranty/shipping promise comes from the commerce policy.

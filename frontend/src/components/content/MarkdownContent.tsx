@@ -6,7 +6,8 @@ import { normalizeCompactTables } from '@/lib/normalize-markdown';
 interface MarkdownContentProps {
   content: string;
   className?: string;
-  minHeadingLevel?: 1 | 2;
+  /** Headings above this level are demoted to it (visual size unchanged). */
+  minHeadingLevel?: 1 | 2 | 3;
 }
 
 const VIDEO_LINK_PREFIX = 'https://markdown-video.invalid/embed?url=';
@@ -65,10 +66,14 @@ function getVideoEmbedFromLink(href: string): string | null {
 
 export default function MarkdownContent({ content, className = '', minHeadingLevel = 1 }: MarkdownContentProps) {
   const components: Components = {
-    h1: ({ children, id }) => minHeadingLevel === 2
+    h1: ({ children, id }) => minHeadingLevel === 3
+      ? <h3 id={id} className="mb-4 mt-10 text-3xl font-bold">{children}</h3>
+      : minHeadingLevel === 2
       ? <h2 id={id} className="mb-4 mt-10 text-3xl font-bold">{children}</h2>
       : <h1 id={id} className="mb-4 mt-10 text-3xl font-bold">{children}</h1>,
-    h2: ({ children, id }) => <h2 id={id} className="mb-3 mt-9 text-2xl font-bold">{children}</h2>,
+    h2: ({ children, id }) => minHeadingLevel === 3
+      ? <h3 id={id} className="mb-3 mt-9 text-2xl font-bold">{children}</h3>
+      : <h2 id={id} className="mb-3 mt-9 text-2xl font-bold">{children}</h2>,
     h3: ({ children, id }) => <h3 id={id} className="mb-3 mt-7 text-xl font-semibold">{children}</h3>,
     h4: ({ children, id }) => <h4 id={id} className="mb-2 mt-6 text-lg font-semibold">{children}</h4>,
     h5: ({ children, id }) => <h5 id={id} className="mb-2 mt-5 text-base font-semibold">{children}</h5>,
