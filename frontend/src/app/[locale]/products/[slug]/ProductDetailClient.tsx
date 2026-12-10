@@ -42,6 +42,8 @@ import QuantityPicker from '@/components/cart/QuantityPicker';
 import { hasTranslationForLocale, localizeCategoryContent, localizeProductContent } from '@/lib/i18n/content';
 import { buildSemanticProductName, inferProductTypeLabel } from '@/lib/product-seo';
 import MarkdownContent from '@/components/content/MarkdownContent';
+import ShareButtons from '@/components/social/ShareButtons';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 import { descriptionParameterKeys, normalizeDescriptionParameterKey } from '@/lib/product-description-parameters';
 import { stripDuplicateGeneratedSections } from '@/lib/product-description';
 import { resolveBrandOriginCountry } from '@/lib/brand-origin';
@@ -327,11 +329,13 @@ export default function ProductDetailClient({
       ``,
       `Please send me a quote. Thank you!`,
     ].join('\n');
+    trackAnalyticsEvent('whatsapp_click', { props: { source: 'product_page', sku: product.sku || '', product_id: product.id } });
     window.open(`https://wa.me/8613301553506?text=${encodeURIComponent(text)}`, '_blank');
   };
 
   const handleOpenQuoteModal = () => {
     if (!product) return;
+    trackAnalyticsEvent('quote_email', { props: { sku: product.sku || '', product_id: product.id } });
     openQuoteModal(
       buildQuoteProductContext(product, {
         name: computedHeading,
@@ -837,6 +841,25 @@ export default function ProductDetailClient({
                   <CheckIcon className="mb-1 h-5 w-5 text-[var(--site-primary)] sm:h-6 sm:w-6" />
                   <span className="text-[11px] font-medium leading-tight text-slate-700 sm:text-xs">{t('product.qualityTested')}</span>
                 </div>
+              </div>
+
+              {/* Social Share */}
+              <div className="mt-5 border-t border-slate-200 pt-4 sm:mt-6">
+                <ShareButtons
+                  title={`${computedHeading} (${product.sku})`}
+                  path={
+                    hasTranslationForLocale(product.translations, locale)
+                      ? localizedHref(`/products/${toProductPathId(product.sku)}`)
+                      : `/products/${toProductPathId(product.sku)}`
+                  }
+                  description={
+                    product.meta_description ||
+                    product.short_description ||
+                    `${computedHeading} - SKU: ${product.sku}`
+                  }
+                  variant="compact"
+                  entity="product"
+                />
               </div>
             </div>
           </div>

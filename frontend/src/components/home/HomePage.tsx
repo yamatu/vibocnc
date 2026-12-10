@@ -1,4 +1,5 @@
 import { Fragment, Suspense, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import PublicLayout from '@/components/layout/PublicLayout';
 import HeroSection from '@/components/home/HeroSection';
 import FeaturedProducts from '@/components/home/FeaturedProducts';
@@ -9,7 +10,7 @@ import SimpleContentSection from '@/components/home/SimpleContentSection';
 import BrandsSection from '@/components/home/BrandsSection';
 import BrandCarousel from '@/components/home/BrandCarousel';
 import TemplateSection from '@/components/home/TemplateSection';
-import PreviewBridge from '@/components/admin/homepage/PreviewBridge';
+const PreviewBridge = dynamic(() => import('@/components/admin/homepage/PreviewBridge'));
 import { toTemplateModel } from '@/lib/section-templates';
 import { applyHomepageDrafts } from '@/lib/homepage-drafts.server';
 import RepairCapabilitiesSection from '@/components/home/RepairCapabilitiesSection';
@@ -24,8 +25,9 @@ import { getPublicSocialMediaSettings } from '@/services/social-media.server';
 import { translatePublicMessage } from '@/lib/i18n/messages';
 import { getLocaleConfig, localizePublicPath, type PublicLocale } from '@/lib/i18n/config';
 import { localizeArticleOrDefault } from '@/lib/i18n/content';
-import { getHomepageFeaturedArticles } from '@/services/homepage.server';
-import HomepagePreviewMarker from '@/components/admin/homepage/HomepagePreviewMarker';
+import { getHomepageFeaturedArticles, getHomepageFeaturedProducts } from '@/services/homepage.server';
+import { toSlimListingProduct } from '@/lib/category-listing';
+const HomepagePreviewMarker = dynamic(() => import('@/components/admin/homepage/HomepagePreviewMarker'));
 
 const HOME_TITLE = 'Vibocnc | Industrial Automation Parts & CNC Spares';
 const HOME_DESCRIPTION =
@@ -216,10 +218,12 @@ export default async function HomePage({
   isAdminPreview?: boolean;
 }) {
   const baseUrl = getSiteUrl();
-  const [published, socialMediaSettings] = await Promise.all([
+  const [published, socialMediaSettings, rawFeaturedProducts] = await Promise.all([
     getHomepageContentList({ fresh: isAdminPreview }),
     getPublicSocialMediaSettings({ fresh: isAdminPreview }),
+    getHomepageFeaturedProducts().catch(() => []),
   ]);
+  const initialFeaturedProducts = rawFeaturedProducts.map((product) => toSlimListingProduct(product));
   const list = isAdminPreview ? await applyHomepageDrafts(published) : published;
   const byKey: Record<string, HomepageContent | undefined> = Object.fromEntries(
     list.map((c) => [c.section_key, c]),
@@ -304,7 +308,7 @@ export default async function HomePage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(combinedStructuredData)
+          __html: JSON.stringify(combinedStructuredData).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
         }}
       />
       <PublicLayout socialMediaSettings={socialMediaSettings}>
@@ -317,7 +321,7 @@ export default async function HomePage({
             // Featured products fetch in the client when this section enters
             // the viewport; keeping the catalog request out of SSR improves
             // TTFB and prevents slow databases delaying the hero.
-            section = <FeaturedProducts content={s.content} />;
+            section = <FeaturedProducts content={s.content} initialProducts={initialFeaturedProducts} />;
           } else if (s.key === 'brands_section') section = <BrandsSection content={s.content} />;
           else if (s.key === 'repair_capabilities') section = <RepairCapabilitiesSection content={s.content} />;
           else if (s.key === 'workshop_section') section = <WorkshopSection content={s.content} />;

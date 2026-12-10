@@ -321,6 +321,13 @@ func CreateAndSendVerificationCode(db *gorm.DB, email string, purpose Verificati
 		return errors.New("email is required")
 	}
 
+	if purpose == PurposeRegister {
+		var existingCount int64
+		if err := db.Model(&models.Customer{}).Where("LOWER(email) = ?", normalizedEmail).Count(&existingCount).Error; err == nil && existingCount > 0 {
+			return errors.New("this email is already registered, please sign in instead")
+		}
+	}
+
 	// basic resend throttling
 	var last models.EmailVerificationCode
 	if err := db.Where("email = ? AND purpose = ?", normalizedEmail, string(purpose)).Order("created_at DESC").First(&last).Error; err == nil {
@@ -355,32 +362,42 @@ func CreateAndSendVerificationCode(db *gorm.DB, email string, purpose Verificati
 		return err
 	}
 
-	subject := "Your Vibocnc verification code"
+	subject := fmt.Sprintf("%s is your Vibocnc verification code", code)
+	heading := "Verify your email address"
+	intro := "Enter the 6-digit verification code below to complete your Vibocnc account registration:"
 	if purpose == PurposeReset || purpose == PurposeAdminReset {
-		subject = "Reset your Vibocnc password"
+		subject = fmt.Sprintf("%s — Reset your Vibocnc password", code)
+		heading = "Reset your password"
+		intro = "Enter the 6-digit verification code below to reset your Vibocnc account password:"
 	}
 
 	text := fmt.Sprintf(
-		"Vibocnc\n\nYour verification code is: %s\n\nThis code expires in %d minutes.\nIf you did not request this, you can ignore this email.\n\n--\nVibocnc Spare Parts\n",
-		code, expMin,
+		"Vibocnc Industrial Automation\n\n%s\n\nVerification code: %s\n\nThis code expires in %d minutes and can only be used once.\nIf you did not request this code, please ignore this email.\n\n--\nVibocnc | https://vibocnc.com\n",
+		intro, code, expMin,
 	)
 	html := fmt.Sprintf(
-		"<div style=\"font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;line-height:1.5;color:#111\">"+
-			"<h2 style=\"margin:0 0 12px 0\">Vibocnc Verification Code</h2>"+
-			"<p style=\"margin:0 0 14px 0\">Use the code below to continue:</p>"+
-			"<div style=\"font-size:28px;font-weight:700;letter-spacing:6px;background:#fff8e1;border:1px solid #fde68a;border-radius:10px;padding:14px 18px;display:inline-block\">%s</div>"+
-			"<p style=\"margin:14px 0 0 0;font-size:13px;color:#555\">Expires in %d minutes. If you did not request this, you can ignore this email.</p>"+
-			"<hr style=\"border:none;border-top:1px solid #eee;margin:18px 0\"/>"+
-			"<div style=\"font-size:12px;color:#777\">Vibocnc Spare Parts</div>"+
-			"</div>",
-		code, expMin,
+		`<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">`+
+			`<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center">`+
+			`<table role="presentation" width="540" cellspacing="0" cellpadding="0" style="max-width:540px;width:100%%;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;overflow:hidden;">`+
+			`<tr><td style="padding:20px 28px;background:#09090b;color:#ffffff;"><span style="font-size:18px;font-weight:700;">Vibocnc</span><span style="font-size:12px;color:#a1a1aa;margin-left:10px;">Industrial Automation Parts</span></td></tr>`+
+			`<tr><td style="padding:28px;">`+
+			`<h2 style="margin:0 0 10px 0;font-size:20px;font-weight:600;color:#09090b;">%s</h2>`+
+			`<p style="margin:0 0 22px 0;font-size:14px;line-height:1.6;color:#52525b;">%s</p>`+
+			`<div style="text-align:center;margin:20px 0 24px 0;"><span style="display:inline-block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#09090b;background:#fafafa;border:1px solid #d4d4d8;border-radius:10px;padding:16px 28px;">%s</span></div>`+
+			`<p style="margin:0 0 8px 0;font-size:13px;color:#52525b;">This code expires in <strong>%d minutes</strong> and can only be used once.</p>`+
+			`<p style="margin:0;font-size:12px;color:#71717a;">If you did not request this verification code, you can safely ignore this email.</p>`+
+			`</td></tr>`+
+			`<tr><td style="padding:16px 28px;background:#fafafa;border-top:1px solid #f4f4f5;font-size:12px;color:#71717a;">Vibocnc Industrial Automation &amp; CNC Spare Parts · <a href="https://vibocnc.com" style="color:#18181b;text-decoration:none;">vibocnc.com</a></td></tr>`+
+			`</table></td></tr></table></body></html>`,
+		heading, intro, code, expMin,
 	)
 
-	headers := map[string]string{
-		"X-Entity-Ref-ID": fmt.Sprintf("verify:%s:%d", string(purpose), rec.ID),
+	headers := map[string]string{"X-Entity-Ref-ID": fmt.Sprintf("verify:%s:%d", string(purpose), rec.ID)}
+	if err := SendEmail(db, EmailSendOptions{To: normalizedEmail, Subject: subject, Text: text, HTML: html, Headers: headers}); err != nil {
+		_ = db.Delete(&rec).Error
+		return err
 	}
-
-	return SendEmail(db, EmailSendOptions{To: normalizedEmail, Subject: subject, Text: text, HTML: html, Headers: headers})
+	return nil
 }
 
 // MaxVerificationAttempts is the number of failed tries allowed per code.
@@ -488,4 +505,42 @@ func GetDecryptedAliMailClientSecret(setting *models.EmailSetting) (string, erro
 		return "", errors.New("alimail secret is not configured")
 	}
 	return secret, nil
+}
+
+
+func SendWelcomeEmailAsync(db *gorm.DB, email, fullName string) {
+	to := strings.ToLower(strings.TrimSpace(email))
+	if db == nil || to == "" {
+		return
+	}
+	name := strings.TrimSpace(fullName)
+	if name == "" {
+		name = "Valued Partner"
+	}
+	go func() {
+		setting, err := GetOrCreateEmailSetting(db)
+		if err != nil || !setting.Enabled {
+			return
+		}
+		siteURL := strings.TrimRight(strings.TrimSpace(os.Getenv("SITE_URL")), "/")
+		if siteURL == "" {
+			siteURL = "https://vibocnc.com"
+		}
+		subject := "Welcome to Vibocnc — Your Trade Account is Ready"
+		text := fmt.Sprintf("Hello %s,\n\nWelcome to Vibocnc Industrial Automation Parts! Your account (%s) is verified and ready.\n\nBrowse CNC & PLC spare parts: %s/products\n\n--\nVibocnc Team\n", name, to, siteURL)
+		html := fmt.Sprintf(
+			`<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">`+
+				`<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center">`+
+				`<table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%%;background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;overflow:hidden;">`+
+				`<tr><td style="padding:20px 28px;background:#09090b;color:#ffffff;"><span style="font-size:18px;font-weight:700;">Vibocnc</span><span style="font-size:12px;color:#a1a1aa;margin-left:10px;">Trade Account</span></td></tr>`+
+				`<tr><td style="padding:28px;"><h2 style="margin:0 0 12px 0;font-size:20px;font-weight:600;color:#09090b;">Welcome, %s</h2>`+
+				`<p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#52525b;">Your email has been verified and your Vibocnc trade account is active. You can now manage orders, track shipments, and submit instant part inquiries across FANUC, Siemens, Mitsubishi, GE, Woodward, and 20+ OEM brands.</p>`+
+				`<div style="margin:22px 0;"><a href="%s/products" style="display:inline-block;background:#09090b;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:8px;">Browse Spare Parts</a></div>`+
+				`<p style="margin:0;font-size:13px;color:#71717a;">Need urgent sourcing or CNC repair? Reply directly to this email anytime.</p>`+
+				`</td></tr><tr><td style="padding:16px 28px;background:#fafafa;border-top:1px solid #f4f4f5;font-size:12px;color:#71717a;">Vibocnc Industrial Automation &amp; CNC Spare Parts · <a href="%s" style="color:#18181b;text-decoration:none;">%s</a></td></tr>`+
+				`</table></td></tr></table></body></html>`,
+			strings.ReplaceAll(name, "<", "&lt;"), siteURL, siteURL, siteURL,
+		)
+		_ = SendEmail(db, EmailSendOptions{To: to, Subject: subject, Text: text, HTML: html, Headers: map[string]string{"X-Entity-Ref-ID": "welcome:" + to}})
+	}()
 }

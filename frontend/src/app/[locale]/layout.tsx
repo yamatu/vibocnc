@@ -15,7 +15,10 @@ import { getLocaleConfig, isPublicLocale, normalizePublicLocale } from "@/lib/i1
 import { getPublicMessageOverrides, translatePublicMessage } from "@/lib/i18n/messages";
 import { buildPublicRobots, type LocaleRouteParams } from "@/lib/i18n/server";
 import TrackingCode, { type PublicTrackingConfig } from "@/components/analytics/TrackingCode";
-import QuickQuoteModal from "@/components/quote/QuickQuoteModal";
+import StorefrontTracker from "@/components/analytics/StorefrontTracker";
+import ShieldBeacon from "@/components/common/ShieldBeacon";
+import DeferredQuickQuoteModal from "@/components/quote/DeferredQuickQuoteModal";
+import NavigationProgress from "@/components/common/NavigationProgress";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -156,12 +159,15 @@ export default async function RootLayout({
       <body className="antialiased font-sans">
         <ReactQueryProvider>
           <PublicI18nProvider initialLocale={locale} messageOverrides={getPublicMessageOverrides(locale)}>
+            <NavigationProgress />
             {children}
-            <QuickQuoteModal />
+            <DeferredQuickQuoteModal />
             <DeferredToaster />
           </PublicI18nProvider>
         </ReactQueryProvider>
         <TrackingCode config={trackingConfig} />
+        <StorefrontTracker />
+        <ShieldBeacon />
       </body>
     </html>
   );

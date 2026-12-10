@@ -14,6 +14,16 @@ import { PUBLIC_CONTENT_SIGNAL_POLICY } from '@/lib/robots';
 import { hasTranslationForLocale } from '@/lib/i18n/content';
 import { toProductPathId } from '@/lib/utils';
 import type { Product } from '@/types';
+import {
+  SHIELD_COOKIE_NAME,
+  SHIELD_HONEYPOT_PATH,
+  SHIELD_INTERNAL_HEADER,
+  getInternalSSRToken,
+  isPrivateOrInternalIP,
+  renderPowChallengeHtml,
+  verifyShieldCookieEdge,
+  type ShieldPowChallenge,
+} from '@/lib/bot-shield';
 
 // Define protected routes
 const protectedRoutes = ['/admin'];
@@ -112,6 +122,40 @@ const EDITABLE_PAGE_PATHS = new Set(['/about', '/contact']);
 // Unprefixed public URLs are mapped to app/[locale] with locale "en" by the
 // rewrites in next.config.ts, not here: Next only treats a request as ISR when
 // the rewrite is a config rewrite (middleware rewrites always render dynamically).
+
+function getMiddlewareClientIP(request: NextRequest): string {
+  const xReal = request.headers.get('x-real-ip')?.trim();
+  if (xReal) return xReal;
+  const xff = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return '';
+}
+
+function shouldEvaluateBotShield(pathname: string, method: string): boolean {
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  if (
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/api') ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/images') ||
+    pathname.startsWith('/uploads') ||
+    pathname.startsWith('/media-thumb') ||
+    pathname.startsWith('/account') ||
+    pathname.startsWith('/checkout') ||
+    pathname.startsWith('/orders') ||
+    pathname.startsWith('/sitemap') ||
+    pathname === '/robots.txt' ||
+    pathname === '/llms.txt' ||
+    pathname === '/merchant-feed.xml' ||
+    pathname === '/site.webmanifest' ||
+    pathname === '/favicon.ico' ||
+    /\.(?:png|jpg|jpeg|webp|svg|ico|css|js|woff2?|txt|xml|json)$/i.test(pathname)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export async function middleware(request: NextRequest) {
   const rawPathname = request.nextUrl.pathname;
   // Defensive: never re-process the preview URL this middleware rewrote.
@@ -337,7 +381,130 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/admin', request.url));
   }
 
+  // Pure-code Honeypot Trap (explicitly Disallowed in robots.txt; real SEO/GEO bots never visit)
+  if (pathname === SHIELD_HONEYPOT_PATH || pathname.startsWith(`${SHIELD_HONEYPOT_PATH}/`)) {
+    const trapIP = getMiddlewareClientIP(request);
+    const trapUA = request.headers.get('user-agent') || '';
+    try {
+      const internalToken = await getInternalSSRToken();
+      await fetch(`${getBackendBaseUrl()}/api/v1/public/shield/trap?path=${encodeURIComponent(rawPathname)}`, {
+        method: 'GET',
+        headers: {
+          [SHIELD_INTERNAL_HEADER]: internalToken,
+          'X-Real-IP': trapIP,
+          'X-Forwarded-For': trapIP,
+          'User-Agent': trapUA,
+        },
+        signal: AbortSignal.timeout(1000),
+        cache: 'no-store',
+      });
+    } catch {
+      // ignore trap reporting errors
+    }
+    return new NextResponse('Forbidden', {
+      status: 403,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'private, no-store, max-age=0',
+        'X-Robots-Tag': 'noindex, nofollow, noarchive',
+      },
+    });
+  }
+
   const isHomepagePreview = pathname === '/' && request.nextUrl.searchParams.get('admin_preview') === '1';
+  const isAdminPreviewReq = request.nextUrl.searchParams.get('admin_preview') === '1';
+
+  // Pure-code Anti-Crawler Shield (Zero Cloudflare WAF dependency):
+  // - Verified cookie passes locally in <0.1ms with zero backend round-trip (preserves ISR HIT).
+  // - Unverified requests check official SEO/AI GEO CIDRs + FCrDNS, block spoofed bots (403),
+  //   and issue invisible SHA-256 PoW challenges to suspicious/proxy-pool scrapers.
+  if (!isAdminPreviewReq && shouldEvaluateBotShield(pathname, request.method)) {
+    const clientIP = getMiddlewareClientIP(request);
+    const ua = request.headers.get('user-agent') || '';
+    if (clientIP && !isPrivateOrInternalIP(clientIP)) {
+      const shieldCookie = request.cookies.get(SHIELD_COOKIE_NAME)?.value;
+      const referer = request.headers.get('referer') || '';
+      const rawPageParam = Number.parseInt(request.nextUrl.searchParams.get('page') || '0', 10);
+      const isColdDeepPage =
+        Number.isFinite(rawPageParam) &&
+        rawPageParam >= 25 &&
+        !referer.toLowerCase().includes(canonicalHostname);
+      const cookieValid = isColdDeepPage
+        ? false
+        : await verifyShieldCookieEdge(shieldCookie, clientIP, ua);
+      if (!cookieValid) {
+        const isRSC = request.headers.get('rsc') === '1' || request.headers.has('next-router-prefetch');
+        try {
+          const internalToken = await getInternalSSRToken();
+          const evalRes = await fetch(`${getBackendBaseUrl()}/api/v1/internal/shield/evaluate`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              [SHIELD_INTERNAL_HEADER]: internalToken,
+            },
+            body: JSON.stringify({
+              ip: clientIP,
+              ua,
+              path: pathname,
+              query: request.nextUrl.search.replace(/^\?/, ''),
+              referer,
+              sec_fetch_mode: request.headers.get('sec-fetch-mode') || '',
+              sec_fetch_site: request.headers.get('sec-fetch-site') || '',
+              sec_ch_ua: request.headers.get('sec-ch-ua') || '',
+              accept_language: request.headers.get('accept-language') || '',
+              shield_cookie: shieldCookie || '',
+              is_rsc: isRSC,
+            }),
+            signal: AbortSignal.timeout(1200),
+            cache: 'no-store',
+          });
+          if (evalRes.ok) {
+            const payload = (await evalRes.json()) as {
+              success?: boolean;
+              data?: { action?: string; reason?: string; challenge?: ShieldPowChallenge };
+            };
+            const action = payload?.data?.action;
+            if (action === 'block_fake_bot' || action === 'block_banned') {
+              return new NextResponse('Forbidden', {
+                status: 403,
+                headers: {
+                  'Content-Type': 'text/plain; charset=utf-8',
+                  'Cache-Control': 'private, no-store, max-age=0',
+                  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+                },
+              });
+            }
+            if (action === 'challenge_pow' && payload?.data?.challenge) {
+              if (isRSC) {
+                return NextResponse.json(
+                  { success: false, error: 'shield_verification_required' },
+                  {
+                    status: 429,
+                    headers: {
+                      'Cache-Control': 'private, no-store, max-age=0',
+                      'Retry-After': '2',
+                      'X-Robots-Tag': 'noindex, nofollow, noarchive',
+                    },
+                  },
+                );
+              }
+              return new NextResponse(renderPowChallengeHtml(payload.data.challenge), {
+                status: 429,
+                headers: {
+                  'Content-Type': 'text/html; charset=utf-8',
+                  'Cache-Control': 'private, no-store, no-cache, max-age=0, must-revalidate',
+                  'Retry-After': '2',
+                  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+                },
+              });
+            }
+          }
+        } catch {
+          // Fail open on transient backend/timeout error so real visitors & SEO are never disrupted.
+        }
+      }
+    }
+  }
   const editablePagePreview = request.nextUrl.searchParams.get('admin_preview') === '1' && EDITABLE_PAGE_PATHS.has(pathname) ? pathname : null;
   let response: NextResponse;
   if (isHomepagePreview || editablePagePreview) {

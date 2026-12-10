@@ -18,9 +18,9 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/server .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/bulk-seo-optimize ./cmd/bulk-seo-optimize
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/schema-check ./cmd/schema-check
+RUN GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=512MiB CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -p 1 -o /out/server .
+RUN GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=512MiB CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -p 1 -o /out/bulk-seo-optimize ./cmd/bulk-seo-optimize
+RUN GOMAXPROCS=1 GOGC=50 GOMEMLIMIT=512MiB CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -p 1 -o /out/schema-check ./cmd/schema-check
 
 ARG BASE_REGISTRY=docker.io
 FROM ${BASE_REGISTRY}/library/alpine:3.23 AS runner

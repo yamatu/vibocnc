@@ -194,7 +194,7 @@ export default function AdminLoginPage() {
             <button
               type="submit"
               disabled={isSubmitting || loginMutation.isPending}
-              className="flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#1559c8] to-[#2563eb] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 hover:brightness-110 focus:outline-none focus:ring-4 focus:ring-blue-500/25 disabled:cursor-not-allowed disabled:opacity-60 transition-all"
+              className="flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-3 text-sm font-medium text-white hover:bg-zinc-800 focus:outline-none focus:ring-4 focus:ring-zinc-900/15 disabled:cursor-not-allowed disabled:opacity-60 transition-all"
             >
               {isSubmitting || loginMutation.isPending ? (
                 <span className="flex items-center gap-2">

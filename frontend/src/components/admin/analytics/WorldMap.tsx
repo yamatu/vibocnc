@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { geoNaturalEarth1, geoPath, type GeoPermissibleObjects } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
+import { countryFlag } from './AnalyticsUtils';
 
 const GEO_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
 
@@ -42,18 +43,27 @@ interface GeoFeature {
   geometry: GeoPermissibleObjects;
 }
 
+export interface WorldMapCountryEntry {
+  count: number;
+  name: string;
+  visits?: number;
+  pageviews?: number;
+}
+
 export default function WorldMap({
   countryData,
   onCountryClick,
   selectedCountry,
+  zh = false,
 }: {
-  countryData: Record<string, { count: number; name: string }>;
+  countryData: Record<string, WorldMapCountryEntry>;
   onCountryClick: (code: string, name: string) => void;
   selectedCountry: string | null;
+  zh?: boolean;
 }) {
   const [features, setFeatures] = useState<GeoFeature[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [tooltipContent, setTooltipContent] = useState('');
+  const [tooltip, setTooltip] = useState<{ title: string; sub?: string } | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +77,9 @@ export default function WorldMap({
         setFeatures(geojson.features as unknown as GeoFeature[]);
       })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const maxCount = useMemo(() => {
@@ -76,7 +88,7 @@ export default function WorldMap({
   }, [countryData]);
 
   const projection = useMemo(
-    () => geoNaturalEarth1().scale(147).translate([480, 250]).rotate([-10, 0, 0]),
+    () => geoNaturalEarth1().scale(152).translate([480, 248]).rotate([-10, 0, 0]),
     []
   );
   const pathGen = useMemo(() => geoPath().projection(projection), [projection]);
@@ -84,36 +96,45 @@ export default function WorldMap({
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    setTooltipPos({ x: e.clientX - rect.left + 12, y: e.clientY - rect.top - 20 });
+    const x = Math.min(rect.width - 180, Math.max(8, e.clientX - rect.left + 12));
+    const y = Math.max(8, e.clientY - rect.top - 52);
+    setTooltipPos({ x, y });
   }, []);
 
   if (features.length === 0) {
-    return <div className="h-64 flex items-center justify-center text-gray-400">Loading map...</div>;
+    return (
+      <div className="h-60 flex items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-400">
+        {zh ? '加载世界地图中…' : 'Loading world map…'}
+      </div>
+    );
   }
 
   return (
-    <div ref={containerRef} className="relative" onMouseMove={handleMouseMove}>
-      {tooltipContent && tooltipPos && (
+    <div ref={containerRef} className="relative select-none" onMouseMove={handleMouseMove}>
+      {tooltip && tooltipPos && (
         <div
-          className="absolute z-50 bg-gray-900 text-white text-xs px-2 py-1 rounded pointer-events-none whitespace-nowrap"
+          className="absolute z-40 rounded-lg bg-slate-900/95 px-2.5 py-1.5 text-xs text-white shadow-lg pointer-events-none backdrop-blur-sm border border-slate-700/60"
           style={{ left: tooltipPos.x, top: tooltipPos.y }}
         >
-          {tooltipContent}
+          <div className="font-semibold whitespace-nowrap">{tooltip.title}</div>
+          {tooltip.sub && <div className="text-[11px] text-slate-300 whitespace-nowrap mt-0.5">{tooltip.sub}</div>}
         </div>
       )}
-      <svg viewBox="0 0 960 500" className="w-full h-auto">
+      <svg viewBox="0 0 960 470" className="w-full h-auto">
         {features.map((f) => {
           const id = f.id;
           const alpha2 = numericToAlpha2[id];
           const entry = alpha2 ? countryData[alpha2] : undefined;
-          const intensity = entry ? Math.min(entry.count / maxCount, 1) : 0;
+          const intensity = entry ? Math.pow(Math.min(entry.count / maxCount, 1), 0.65) : 0;
           const isHovered = hoveredId === id;
-          const isSelected = alpha2 === selectedCountry;
+          const isSelected = Boolean(alpha2 && alpha2 === selectedCountry);
           let fill: string;
-          if (isSelected) fill = '#1D4ED8';
-          else if (isHovered) fill = '#2563EB';
-          else if (intensity > 0) fill = `rgba(59, 130, 246, ${0.15 + intensity * 0.85})`;
-          else fill = '#E5E7EB';
+          if (isSelected) fill = '#4338CA';
+          else if (isHovered && entry) fill = '#4F46E5';
+          else if (isHovered) fill = '#CBD5E1';
+          else if (intensity > 0) fill = `rgba(79, 70, 229, ${0.18 + intensity * 0.78})`;
+          else fill = '#F1F5F9';
+
           const d = pathGen(f.geometry as GeoPermissibleObjects);
           if (!d) return null;
           return (
@@ -121,20 +142,47 @@ export default function WorldMap({
               key={id}
               d={d}
               fill={fill}
-              stroke={isSelected ? '#1E3A8A' : isHovered ? '#1D4ED8' : '#D1D5DB'}
-              strokeWidth={isSelected ? 1.5 : isHovered ? 1 : 0.5}
+              stroke={isSelected ? '#312E81' : isHovered ? '#4338CA' : '#CBD5E1'}
+              strokeWidth={isSelected ? 1.4 : isHovered ? 0.9 : 0.45}
+              className="transition-colors duration-150"
               onMouseEnter={() => {
                 setHoveredId(id);
-                if (entry) setTooltipContent(`${entry.name}: ${entry.count.toLocaleString()} visitors (click for details)`);
-                else setTooltipContent(f.properties?.name || '');
+                const label = entry?.name || f.properties?.name || alpha2 || '';
+                if (entry && alpha2) {
+                  const visitsPart =
+                    entry.visits !== undefined
+                      ? zh
+                        ? ` · ${entry.visits.toLocaleString()} 次访问`
+                        : ` · ${entry.visits.toLocaleString()} visits`
+                      : '';
+                  setTooltip({
+                    title: `${countryFlag(alpha2)} ${label} (${alpha2})`,
+                    sub: zh
+                      ? `${entry.count.toLocaleString()} 访客${visitsPart} · 点击筛选`
+                      : `${entry.count.toLocaleString()} visitors${visitsPart} · click to filter`,
+                  });
+                } else {
+                  setTooltip({ title: label });
+                }
               }}
-              onMouseLeave={() => { setHoveredId(null); setTooltipContent(''); setTooltipPos(null); }}
-              onClick={() => { if (alpha2 && entry) onCountryClick(alpha2, entry.name); }}
+              onMouseLeave={() => {
+                setHoveredId(null);
+                setTooltip(null);
+                setTooltipPos(null);
+              }}
+              onClick={() => {
+                if (alpha2 && entry) onCountryClick(alpha2, entry.name || alpha2);
+              }}
               style={{ cursor: entry ? 'pointer' : 'default' }}
             />
           );
         })}
       </svg>
+      <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-slate-400">
+        <span>{zh ? '低' : 'Low'}</span>
+        <div className="h-2 w-24 rounded-full bg-gradient-to-r from-indigo-100 via-indigo-400 to-indigo-700" />
+        <span>{zh ? '高' : 'High'}</span>
+      </div>
     </div>
   );
 }

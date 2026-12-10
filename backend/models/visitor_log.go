@@ -19,7 +19,7 @@ type VisitorLog struct {
 	IsBot       bool      `gorm:"index" json:"is_bot"`
 	BotName     string    `gorm:"size:100" json:"bot_name"`
 	Referer     string    `gorm:"size:1000" json:"referer"`
-	CreatedAt   time.Time `gorm:"index" json:"created_at"`
+	CreatedAt   time.Time `gorm:"index;index:idx_vl_bot_created,priority:2" json:"created_at"`
 }
 
 func (VisitorLog) TableName() string {
@@ -28,15 +28,22 @@ func (VisitorLog) TableName() string {
 
 // AnalyticsSetting holds single-row (ID=1) configuration for the analytics system.
 type AnalyticsSetting struct {
-	ID                  uint       `gorm:"primaryKey" json:"id"`
-	RetentionDays       int        `gorm:"default:90" json:"retention_days"`
-	AutoCleanupEnabled  bool       `gorm:"default:true" json:"auto_cleanup_enabled"`
-	TrackingEnabled     bool       `gorm:"default:true" json:"tracking_enabled"`
-	TrackingCodeEnabled bool       `gorm:"default:false" json:"tracking_code_enabled"`
-	TrackingCode        string     `gorm:"type:text" json:"tracking_code"`
-	LastCleanupAt       *time.Time `json:"last_cleanup_at"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	ID                  uint   `gorm:"primaryKey" json:"id"`
+	RetentionDays       int    `gorm:"default:90" json:"retention_days"`
+	AutoCleanupEnabled  bool   `gorm:"default:true" json:"auto_cleanup_enabled"`
+	TrackingEnabled     bool   `gorm:"default:true" json:"tracking_enabled"`
+	TrackingCodeEnabled bool   `gorm:"default:false" json:"tracking_code_enabled"`
+	TrackingCode        string `gorm:"type:text" json:"tracking_code"`
+	// ExcludeAdmin drops storefront visits made while logged in to the admin,
+	// so the shop owner's own browsing never shows up as customer traffic.
+	ExcludeAdmin bool `gorm:"default:true" json:"exclude_admin"`
+	// ExcludedIPs is a newline/comma separated list of IPs or CIDR ranges
+	// whose visits are not recorded (office, warehouse, testers).
+	ExcludedIPs   string     `gorm:"type:text" json:"excluded_ips"`
+	LastCleanupAt *time.Time `json:"last_cleanup_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	YourIP        string     `gorm:"-" json:"your_ip,omitempty"`
 }
 
 func (AnalyticsSetting) TableName() string {

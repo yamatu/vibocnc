@@ -7,6 +7,7 @@ import { toast } from 'react-hot-toast';
 import Link from 'next/link';
 
 import { useCart, useCartStore } from '@/store/cart.store';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 import { OrderService, OrderCreateRequest } from '@/services/order.service';
 import { ShippingRateService } from '@/services/shipping-rate.service';
 import Layout from '@/components/layout/Layout';
@@ -215,6 +216,7 @@ export default function GuestCheckoutPage() {
       };
 
       const order = await OrderService.createOrder(orderData);
+      trackAnalyticsEvent('begin_checkout', { props: { order_number: order.order_number || '', items: items.length }, value: grandTotal });
       setCurrentOrder(order);
       setStep('payment');
       toast.success('Order created! Please complete payment.');
@@ -231,6 +233,7 @@ export default function GuestCheckoutPage() {
     try {
       // The backend has already captured and verified the payment.
       setCurrentOrder(paidOrder);
+      trackAnalyticsEvent('purchase', { props: { order_number: paidOrder.order_number || currentOrder.order_number || '' }, value: Number(paidOrder.total_amount) || grandTotal });
       setStep('success');
       clearCart();
       toast.success('Payment completed successfully!');

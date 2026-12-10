@@ -318,7 +318,19 @@ func (nc *NewsController) GetPublicArticles(c *gin.Context) {
 		pageSize = 12
 	}
 
-	q := withArticlePreloads(db).Where("is_published = ?", true)
+	lite := c.Query("lite") == "1" || c.Query("lite") == "true"
+	var q *gorm.DB
+	if lite {
+		q = db.Model(&models.Article{}).
+			Preload("Author").
+			Preload("FeaturedMedia").
+			Preload("Translations", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, article_id, language_code, title, slug, summary, CASE WHEN COALESCE(summary, '') <> '' THEN '' ELSE LEFT(content, 400) END AS content, meta_title, meta_description")
+			}).
+			Where("is_published = ?", true)
+	} else {
+		q = withArticlePreloads(db).Where("is_published = ?", true)
+	}
 	if contentType := strings.TrimSpace(c.Query("content_type")); contentType != "" {
 		q = withContentTypeFilter(q, contentType)
 	}
@@ -337,8 +349,19 @@ func (nc *NewsController) GetPublicArticles(c *gin.Context) {
 		return
 	}
 
+	findQ := q
+	if lite {
+		findQ = findQ.Select(
+			"id, title, slug, custom_path, summary, " +
+				"CASE WHEN COALESCE(summary, '') <> '' THEN '' ELSE LEFT(content, 400) END AS content, " +
+				"content_type, featured_image, featured_media_id, image_urls, gallery_media_ids, " +
+				"is_published, is_featured, meta_title, meta_description, author_id, view_count, " +
+				"sort_order, published_at, created_at, updated_at",
+		)
+	}
+
 	var articles []models.Article
-	if err := q.Order("sort_order DESC, published_at DESC, created_at DESC").
+	if err := findQ.Order("sort_order DESC, published_at DESC, created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&articles).Error; err != nil {

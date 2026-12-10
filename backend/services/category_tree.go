@@ -126,3 +126,81 @@ func AttachCategoryProductCounts(tree []CategoryNode, directCounts map[uint]int6
 		walk(&tree[index])
 	}
 }
+
+
+// LiteCategoryTranslation carries only the localized display name needed by
+// storefront navigation menus, sidebars and breadcrumbs.
+type LiteCategoryTranslation struct {
+	LanguageCode string `json:"language_code"`
+	Name         string `json:"name"`
+	Slug         string `json:"slug,omitempty"`
+}
+
+// LiteCategoryNode is a compact projection of CategoryNode used by ?lite=1
+// storefront requests, omitting long SEO descriptions and timestamp metadata.
+type LiteCategoryNode struct {
+	ID           uint                      `json:"id"`
+	Name         string                    `json:"name"`
+	Slug         string                    `json:"slug"`
+	Path         string                    `json:"path"`
+	ParentID     *uint                     `json:"parent_id,omitempty"`
+	SortOrder    int                       `json:"sort_order,omitempty"`
+	ProductCount int64                     `json:"product_count,omitempty"`
+	Translations []LiteCategoryTranslation `json:"translations,omitempty"`
+	Children     []LiteCategoryNode        `json:"children,omitempty"`
+}
+
+// ToLiteCategoryTree converts a full CategoryNode tree into compact navigation nodes.
+func ToLiteCategoryTree(tree []CategoryNode) []LiteCategoryNode {
+	out := make([]LiteCategoryNode, 0, len(tree))
+	for _, n := range tree {
+		var trs []LiteCategoryTranslation
+		if len(n.Translations) > 0 {
+			trs = make([]LiteCategoryTranslation, 0, len(n.Translations))
+			for _, t := range n.Translations {
+				if strings.TrimSpace(t.Name) == "" {
+					continue
+				}
+				trs = append(trs, LiteCategoryTranslation{
+					LanguageCode: t.LanguageCode,
+					Name:         t.Name,
+					Slug:         t.Slug,
+				})
+			}
+		}
+		var kids []LiteCategoryNode
+		if len(n.Children) > 0 {
+			kids = ToLiteCategoryTree(n.Children)
+		}
+		out = append(out, LiteCategoryNode{
+			ID:           n.ID,
+			Name:         n.Name,
+			Slug:         n.Slug,
+			Path:         n.Path,
+			ParentID:     n.ParentID,
+			SortOrder:    n.SortOrder,
+			ProductCount: n.ProductCount,
+			Translations: trs,
+			Children:     kids,
+		})
+	}
+	return out
+}
+
+// FlattenLiteCategoryTree flattens a compact category tree (preorder) without repeating subtrees.
+func FlattenLiteCategoryTree(tree []LiteCategoryNode) []LiteCategoryNode {
+	out := make([]LiteCategoryNode, 0)
+	var walk func(nodes []LiteCategoryNode)
+	walk = func(nodes []LiteCategoryNode) {
+		for _, n := range nodes {
+			flatNode := n
+			flatNode.Children = nil
+			out = append(out, flatNode)
+			if len(n.Children) > 0 {
+				walk(n.Children)
+			}
+		}
+	}
+	walk(tree)
+	return out
+}

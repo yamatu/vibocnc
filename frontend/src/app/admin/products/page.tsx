@@ -1473,17 +1473,17 @@ function AdminProductsContent() {
         )}
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-            <div className="text-sm text-emerald-800">{locale === 'zh' ? '已优化产品' : 'Optimized Products'}</div>
-            <div className="mt-2 text-2xl font-semibold text-emerald-950">{optimizationStatus?.optimized_products ?? '-'}</div>
-            <div className="mt-1 text-xs text-emerald-700">
+          <div className="rounded-xl border border-zinc-200/80 bg-white p-4">
+            <div className="text-xs font-medium text-zinc-500">{locale === 'zh' ? '已优化产品' : 'Optimized Products'}</div>
+            <div className="mt-2 text-2xl font-semibold tabular-nums text-zinc-950">{optimizationStatus?.optimized_products ?? '-'}</div>
+            <div className="mt-1 text-xs text-zinc-400">
               {locale === 'zh' ? '近 30 天内自动或手动优化过' : 'Optimized within the last 30 days'}
             </div>
           </div>
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-            <div className="text-sm text-amber-800">{locale === 'zh' ? '待优化产品' : 'Needs Optimization'}</div>
-            <div className="mt-2 text-2xl font-semibold text-amber-950">{optimizationStatus?.needs_optimization ?? '-'}</div>
-            <div className="mt-1 text-xs text-amber-700">
+          <div className="rounded-xl border border-zinc-200/80 bg-white p-4">
+            <div className="text-xs font-medium text-zinc-500">{locale === 'zh' ? '待优化产品' : 'Needs Optimization'}</div>
+            <div className="mt-2 text-2xl font-semibold tabular-nums text-zinc-950">{optimizationStatus?.needs_optimization ?? '-'}</div>
+            <div className="mt-1 text-xs text-zinc-400">
               {locale === 'zh' ? '缺少 SEO 字段或长期未刷新' : 'Missing SEO fields or stale optimization'}
             </div>
           </div>
@@ -1529,7 +1529,7 @@ function AdminProductsContent() {
               {coverageRows.map((row) => (
                 <span
                   key={row.key}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-900"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-700"
                 >
                   {locale === 'zh' ? row.zh : row.en}
                   <span className="font-semibold">{row.count}</span>

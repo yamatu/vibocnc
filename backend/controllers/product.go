@@ -2,6 +2,8 @@ package controllers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fanuc-backend/config"
 	"fanuc-backend/models"
@@ -240,6 +242,141 @@ type ProductResponse struct {
 	ImageURLs []string `json:"image_urls"`
 }
 
+// LiteProductResponse is a compact listing projection returned for public
+// catalogue queries with ?lite=1 (~85% smaller JSON payloads while preserving
+// every card, cart, search and translation field).
+type LiteCategorySummary struct {
+	ID           uint                               `json:"id"`
+	Name         string                             `json:"name"`
+	Slug         string                             `json:"slug"`
+	ParentID     *uint                              `json:"parent_id,omitempty"`
+	Translations []services.LiteCategoryTranslation `json:"translations,omitempty"`
+}
+
+type LiteProductTranslation struct {
+	LanguageCode     string `json:"language_code"`
+	Name             string `json:"name"`
+	ShortDescription string `json:"short_description,omitempty"`
+}
+
+type LiteProductImage struct {
+	ID        uint   `json:"id"`
+	ProductID uint   `json:"product_id"`
+	URL       string `json:"url"`
+	IsPrimary bool   `json:"is_primary"`
+	SortOrder int    `json:"sort_order"`
+}
+
+type LiteProductResponse struct {
+	ID               uint                     `json:"id"`
+	SKU              string                   `json:"sku"`
+	Name             string                   `json:"name"`
+	Slug             string                   `json:"slug"`
+	ShortDescription string                   `json:"short_description,omitempty"`
+	Description      string                   `json:"description,omitempty"`
+	Price            float64                  `json:"price"`
+	ComparePrice     *float64                 `json:"compare_price,omitempty"`
+	StockQuantity    int                      `json:"stock_quantity"`
+	Weight           *float64                 `json:"weight,omitempty"`
+	Brand            string                   `json:"brand,omitempty"`
+	Model            string                   `json:"model,omitempty"`
+	PartNumber       string                   `json:"part_number,omitempty"`
+	CategoryID       uint                     `json:"category_id"`
+	Category         *LiteCategorySummary     `json:"category,omitempty"`
+	IsActive         bool                     `json:"is_active"`
+	IsFeatured       bool                     `json:"is_featured"`
+	ImageURLs        []string                 `json:"image_urls"`
+	Images           []LiteProductImage       `json:"images,omitempty"`
+	Translations     []LiteProductTranslation `json:"translations,omitempty"`
+	CreatedAt        time.Time                `json:"created_at"`
+	UpdatedAt        time.Time                `json:"updated_at"`
+}
+
+func convertToLiteProductResponse(product models.Product) LiteProductResponse {
+	jsonImageURLs := deserializeImageURLs(product.ImageURLs)
+	var relationImageURLs []string
+	var liteImages []LiteProductImage
+	for _, img := range product.Images {
+		if img.URL != "" {
+			relationImageURLs = append(relationImageURLs, img.URL)
+			liteImages = append(liteImages, LiteProductImage{
+				ID:        img.ID,
+				ProductID: img.ProductID,
+				URL:       img.URL,
+				IsPrimary: img.IsPrimary,
+				SortOrder: img.SortOrder,
+			})
+		}
+	}
+	var finalImageURLs []string
+	if len(relationImageURLs) > 0 {
+		finalImageURLs = relationImageURLs
+	} else if len(jsonImageURLs) > 0 {
+		finalImageURLs = jsonImageURLs
+	}
+
+	var catSummary *LiteCategorySummary
+	if product.Category.ID > 0 {
+		var catTrs []services.LiteCategoryTranslation
+		for _, t := range product.Category.Translations {
+			if strings.TrimSpace(t.Name) == "" {
+				continue
+			}
+			catTrs = append(catTrs, services.LiteCategoryTranslation{
+				LanguageCode: t.LanguageCode,
+				Name:         t.Name,
+			})
+		}
+		catSummary = &LiteCategorySummary{
+			ID:           product.Category.ID,
+			Name:         product.Category.Name,
+			Slug:         product.Category.Slug,
+			ParentID:     product.Category.ParentID,
+			Translations: catTrs,
+		}
+	}
+
+	var trs []LiteProductTranslation
+	if len(product.Translations) > 0 {
+		trs = make([]LiteProductTranslation, 0, len(product.Translations))
+		for _, t := range product.Translations {
+			if strings.TrimSpace(t.Name) == "" && strings.TrimSpace(t.ShortDescription) == "" {
+				continue
+			}
+			trs = append(trs, LiteProductTranslation{
+				LanguageCode:     t.LanguageCode,
+				Name:             t.Name,
+				ShortDescription: t.ShortDescription,
+			})
+		}
+	}
+
+	return LiteProductResponse{
+		ID:               product.ID,
+		SKU:              product.SKU,
+		Name:             product.Name,
+		Slug:             product.Slug,
+		ShortDescription: product.ShortDescription,
+		Description:      product.Description,
+		Price:            product.Price,
+		ComparePrice:     product.ComparePrice,
+		StockQuantity:    product.StockQuantity,
+		Weight:           product.Weight,
+		Brand:            product.Brand,
+		Model:            product.Model,
+		PartNumber:       product.PartNumber,
+		CategoryID:       product.CategoryID,
+		Category:         catSummary,
+		IsActive:         product.IsActive,
+		IsFeatured:       product.IsFeatured,
+		ImageURLs:        finalImageURLs,
+		Images:           liteImages,
+		Translations:     trs,
+		CreatedAt:        product.CreatedAt,
+		UpdatedAt:        product.UpdatedAt,
+	}
+}
+
 // Helper function to convert Product to ProductResponse
 func convertToProductResponse(product models.Product, public bool) ProductResponse {
 	// Deserialize JSON ImageURLs field
@@ -272,8 +409,14 @@ func convertToProductResponse(product models.Product, public bool) ProductRespon
 func (pc *ProductController) GetProducts(c *gin.Context) {
 	db := config.GetDB()
 
-	// Parse pagination parameters
-	page, pageSize := utils.ParsePaginationWithMax(c.Query("page"), c.Query("page_size"), 500)
+	// Parse pagination parameters (cap external public catalogue requests to prevent bulk scraping)
+	maxPageSize := 500
+	if strings.Contains(c.FullPath(), "/public/") && !services.IsValidInternalSSRToken(c.GetHeader(services.ShieldInternalHeader)) {
+		if scfg := services.GetBotShieldConfig(); scfg.Enabled && scfg.PublicAPIGuard && scfg.PublicMaxPageSize > 0 {
+			maxPageSize = scfg.PublicMaxPageSize
+		}
+	}
+	page, pageSize := utils.ParsePaginationWithMax(c.Query("page"), c.Query("page_size"), maxPageSize)
 	offset := utils.CalculateOffset(page, pageSize)
 
 	// Parse filters
@@ -294,8 +437,25 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 
 	// Build query (leaner preloads for public route to reduce N+1)
 	isPublic := strings.Contains(c.FullPath(), "/public/")
+	lite := isPublic && (c.Query("lite") == "1" || c.Query("lite") == "true")
 	var query *gorm.DB
-	if isPublic {
+	if lite {
+		query = db.Model(&models.Product{}).
+			Preload("Category", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, name, slug, parent_id")
+			}).
+			Preload("Category.Translations", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, category_id, language_code, name")
+			}).
+			Preload("Translations", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, product_id, language_code, name, short_description")
+			})
+		if hasImagesTable() {
+			query = query.Preload("Images", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, product_id, url, is_primary, sort_order")
+			})
+		}
+	} else if isPublic {
 		query = db.Model(&models.Product{}).
 			Preload("Category").
 			Preload("Category.Translations").
@@ -308,20 +468,26 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 	}
 
 	// Apply filters
+	var resolvedCategoryIDs []uint
 	if categoryID != "" {
 		if includeDesc {
 			rootID, err := strconv.ParseUint(categoryID, 10, 32)
 			if err == nil && rootID > 0 {
 				ids, derr := getDescendantCategoryIDs(db, uint(rootID))
 				if derr == nil && len(ids) > 0 {
+					resolvedCategoryIDs = ids
 					query = query.Where("category_id IN ?", ids)
 				} else {
+					resolvedCategoryIDs = []uint{uint(rootID)}
 					query = query.Where("category_id = ?", categoryID)
 				}
 			} else {
 				query = query.Where("category_id = ?", categoryID)
 			}
 		} else {
+			if rootID, err := strconv.ParseUint(categoryID, 10, 32); err == nil && rootID > 0 {
+				resolvedCategoryIDs = []uint{uint(rootID)}
+			}
 			query = query.Where("category_id = ?", categoryID)
 		}
 	}
@@ -392,23 +558,78 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 	// the ORDER BY; a mixed direction forced a filesort of the whole catalogue.
 	query = query.Order(orderColumn + " " + sortDir).Order("id " + sortDir)
 
-	// Get total count
+	// Get total count:
+	// Fast path for pure public category listings: reuse cached per-category active counts (<0.1ms).
 	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to count products"})
-		return
+	countCacheKey := ""
+	countHit := false
+	minPrice := c.Query("min_price")
+	maxPrice := c.Query("max_price")
+	if isPublic && len(resolvedCategoryIDs) > 0 && search == "" && brand == "" &&
+		minPrice == "" && maxPrice == "" && isFeatured == "" &&
+		aiSEOStatus == "" && seoNoIndex == "" && priceStatus == "" {
+		if directCounts, cerr := services.GetActiveCategoryProductCountsCached(db); cerr == nil {
+			var sum int64
+			for _, id := range resolvedCategoryIDs {
+				sum += directCounts[id]
+			}
+			total = sum
+			countHit = true
+		}
+	}
+	if !countHit {
+		if rdb := config.GetRedis(); rdb != nil {
+			sig := fmt.Sprintf("pub=%v|cat=%s|desc=%v|q=%s|br=%s|min=%s|max=%s|act=%s|feat=%s|seo=%s|ni=%s|pr=%s",
+				isPublic, categoryID, includeDesc, search, brand, minPrice, maxPrice, isActive, isFeatured, aiSEOStatus, seoNoIndex, priceStatus)
+			h := sha256.Sum256([]byte(sig))
+			if isPublic {
+				countCacheKey = "cache:public:products:count:" + hex.EncodeToString(h[:10])
+			} else {
+				countCacheKey = "cache:admin:prod_count:" + hex.EncodeToString(h[:10])
+			}
+			cctx, ccancel := context.WithTimeout(c.Request.Context(), 120*time.Millisecond)
+			val, rerr := rdb.Get(cctx, countCacheKey).Int64()
+			ccancel()
+			if rerr == nil && val >= 0 {
+				total = val
+				countHit = true
+			}
+		}
+	}
+	if !countHit {
+		if err := query.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Failed to count products"})
+			return
+		}
+		if countCacheKey != "" {
+			if rdb := config.GetRedis(); rdb != nil {
+				ttl := 30 * time.Second
+				if isPublic {
+					ttl = 180 * time.Second
+				}
+				go func(k string, v int64, d time.Duration) {
+					sctx, scancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+					defer scancel()
+					_ = rdb.Set(sctx, k, v, d).Err()
+				}(countCacheKey, total, ttl)
+			}
+		}
 	}
 
 	// Get products
-	// When listing a category by created_at (default storefront category view),
-	// MySQL can pick idx_products_active_created and scan 200k+ newer rows from
-	// other brands before finding older brands like FANUC (~800ms+). Forcing
-	// idx_products_category_active_created keeps every category page ~15-55ms.
 	findQuery := query
+	if lite {
+		findQuery = findQuery.Select(
+			"id, sku, name, slug, short_description, " +
+				"CASE WHEN COALESCE(short_description, '') <> '' THEN '' ELSE LEFT(description, 260) END AS description, " +
+				"price, compare_price, stock_quantity, weight, brand, model, part_number, " +
+				"category_id, is_active, is_featured, image_urls, created_at, updated_at",
+		)
+	}
 	if isPublic && categoryID != "" && search == "" && brand == "" && isFeatured == "" &&
 		aiSEOStatus == "" && seoNoIndex == "" && priceStatus == "" && orderColumn == "created_at" &&
 		db.Dialector.Name() == "mysql" {
-		findQuery = query.Session(&gorm.Session{}).Table("products FORCE INDEX (idx_products_category_active_created)")
+		findQuery = findQuery.Session(&gorm.Session{}).Table("products FORCE INDEX (idx_products_category_active_created)")
 	}
 	var products []models.Product
 	if err := findQuery.Offset(offset).Limit(pageSize).Find(&products).Error; err != nil {
@@ -420,17 +641,25 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 		return
 	}
 
-	// Convert products to response format with deserialized image URLs
-	var productResponses []ProductResponse
-	for _, product := range products {
-		productResponses = append(productResponses, convertToProductResponse(product, strings.Contains(c.FullPath(), "/public/")))
-	}
-
-	// Calculate total pages
 	totalPages := utils.CalculateTotalPages(total, pageSize)
 
+	var dataPayload interface{}
+	if lite {
+		liteResponses := make([]LiteProductResponse, 0, len(products))
+		for _, product := range products {
+			liteResponses = append(liteResponses, convertToLiteProductResponse(product))
+		}
+		dataPayload = liteResponses
+	} else {
+		productResponses := make([]ProductResponse, 0, len(products))
+		for _, product := range products {
+			productResponses = append(productResponses, convertToProductResponse(product, isPublic))
+		}
+		dataPayload = productResponses
+	}
+
 	response := models.PaginationResponse{
-		Data:       productResponses,
+		Data:       dataPayload,
 		Page:       page,
 		PageSize:   pageSize,
 		Total:      total,

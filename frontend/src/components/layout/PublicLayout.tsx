@@ -4,7 +4,7 @@ import Footer from './Footer';
 import DeferredPublicWidgets from './DeferredPublicWidgets';
 import type { SocialMediaSettings } from '@/types';
 import FloatingCart from '../cart/FloatingCart';
-import { CartSidebar } from '../cart/CartSidebar';
+import DeferredCartSidebar from '../cart/DeferredCartSidebar';
 import ScrollReveal from '../common/ScrollReveal';
 
 interface PublicLayoutProps {
@@ -27,7 +27,7 @@ export function PublicLayout({ children, socialMediaSettings }: PublicLayoutProp
       </main>
       <Footer initialSocialSettings={socialMediaSettings} />
       <FloatingCart />
-      <CartSidebar />
+      <DeferredCartSidebar />
       <DeferredPublicWidgets />
       <ScrollReveal />
     </div>

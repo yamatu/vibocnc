@@ -112,7 +112,9 @@ func main() {
 	services.StartCloudflareAutoPurgeScheduler()
 	services.StartAnalyticsCleanupScheduler()
 	middleware.StartCrawlerDefenseCleanup()
+	services.StartCrawlerCIDRSyncScheduler()
 	services.StartVisitorLogWriter()
+	services.StartAnalyticsEventWriter()
 
 	// Get host and port from environment
 	host := os.Getenv("HOST")

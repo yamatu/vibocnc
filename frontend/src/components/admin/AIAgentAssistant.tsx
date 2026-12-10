@@ -790,7 +790,7 @@ export default function AIAgentAssistant() {
             {...drag.handleProps()}
             onDoubleClick={drag.resetPosition}
             title={zh ? '拖动可移动窗口；双击归位' : 'Drag to move; double-click to reset'}
-            className={`flex touch-none cursor-move items-center justify-between bg-gradient-to-r from-violet-700 to-indigo-700 px-4 py-3 text-white select-none ${
+            className={`flex touch-none cursor-move items-center justify-between bg-zinc-900 px-4 py-3 text-white select-none ${
               drag.isDragging ? 'cursor-grabbing' : ''
             }`}
           >
@@ -1016,7 +1016,7 @@ export default function AIAgentAssistant() {
             drag.captureAnchor();
             setOpen(true);
           }}
-          className={`group relative flex h-12 w-12 touch-none items-center justify-center rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-xl transition hover:scale-105 hover:from-violet-700 hover:to-indigo-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-violet-200 ${
+          className={`group relative flex h-12 w-12 touch-none items-center justify-center rounded-full bg-zinc-900 text-white shadow-md transition hover:scale-105 hover:bg-zinc-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-zinc-300 ${
             drag.isDragging ? 'cursor-grabbing opacity-100' : 'cursor-grab opacity-70 hover:opacity-100 focus-visible:opacity-100'
           }`}
           aria-haspopup="dialog"

@@ -3,10 +3,9 @@
 import { ReactNode } from 'react';
 import Header from './Header';
 import Footer from './Footer';
-import WhatsAppButton from '../ui/WhatsAppButton';
-import MobileLanguageSwitcher from './MobileLanguageSwitcher';
+import DeferredPublicWidgets from './DeferredPublicWidgets';
 import FloatingCart from '../cart/FloatingCart';
-import { CartSidebar } from '../cart/CartSidebar';
+import DeferredCartSidebar from '../cart/DeferredCartSidebar';
 
 interface LayoutProps {
   children: ReactNode;
@@ -20,10 +19,9 @@ export default function Layout({ children }: LayoutProps) {
         {children}
       </main>
       <Footer />
-      <MobileLanguageSwitcher />
-      <WhatsAppButton />
       <FloatingCart />
-      <CartSidebar />
+      <DeferredCartSidebar />
+      <DeferredPublicWidgets />
     </div>
   );
 }

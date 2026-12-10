@@ -39,7 +39,7 @@ export default async function RepairRequestPage({ params }: { params: LocaleRout
     description: copy.description,
   };
   return <PublicLayout>
-    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') }} />
     <section className="site-page-hero py-20">
       <div className="site-hero-inner mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-4xl"><p className="site-hero-kicker">{copy.kicker}</p><h1 className="mt-6 text-4xl font-black tracking-tight sm:text-6xl">{copy.title}</h1><p className="mt-6 max-w-3xl text-lg leading-8 text-blue-100">{copy.description}</p></div>

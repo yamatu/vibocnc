@@ -10,6 +10,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import ContactService from '@/services/contact.service';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 import { useQuoteModalStore } from '@/store/quote-modal.store';
 import { useCustomerStore } from '@/store/customer.store';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
@@ -168,6 +169,7 @@ export default function QuickQuoteModal() {
       });
 
       setSubmittedId(result?.id ?? 0);
+      trackAnalyticsEvent('quote_submit', { props: { sku: product?.sku || '', quantity: parsedQty } });
       toast.success(t('contact.success'));
     } catch (error: unknown) {
       const msg =

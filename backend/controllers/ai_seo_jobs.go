@@ -592,12 +592,27 @@ func (ac *AIAgentController) EndSEOJob(c *gin.Context) {
 func (ac *AIAgentController) GetSEOStats(c *gin.Context) {
 	db := config.GetDB()
 	stats := models.AIAgentSEOStats{}
-	db.Model(&models.Product{}).Count(&stats.Total)
-	db.Model(&models.Product{}).Where("ai_seo_status = ?", "optimized").Count(&stats.Optimized)
-	db.Model(&models.Product{}).Where("ai_seo_status = ?", "failed").Count(&stats.Failed)
-	db.Model(&models.Product{}).Where("ai_seo_status = ?", "running").Count(&stats.Running)
-	db.Model(&models.AIAgentSEOJobItem{}).Where("status = ?", "unresolved").Count(&stats.Unresolved)
-	db.Model(&models.Product{}).Where("ai_seo_status IS NULL OR ai_seo_status = ''").Count(&stats.NotOptimized)
+	// Single-pass aggregation instead of 5 separate full scans on 550k+ products.
+	var agg struct {
+		Total        int64 `gorm:"column:total"`
+		Optimized    int64 `gorm:"column:optimized"`
+		Failed       int64 `gorm:"column:failed"`
+		Running      int64 `gorm:"column:running"`
+		NotOptimized int64 `gorm:"column:not_optimized"`
+	}
+	_ = db.Model(&models.Product{}).Select(
+		"COUNT(*) AS total, " +
+			"COALESCE(SUM(CASE WHEN ai_seo_status = 'optimized' THEN 1 ELSE 0 END), 0) AS optimized, " +
+			"COALESCE(SUM(CASE WHEN ai_seo_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed, " +
+			"COALESCE(SUM(CASE WHEN ai_seo_status = 'running' THEN 1 ELSE 0 END), 0) AS running, " +
+			"COALESCE(SUM(CASE WHEN ai_seo_status IS NULL OR ai_seo_status = '' THEN 1 ELSE 0 END), 0) AS not_optimized",
+	).Scan(&agg).Error
+	stats.Total = agg.Total
+	stats.Optimized = agg.Optimized
+	stats.Failed = agg.Failed
+	stats.Running = agg.Running
+	stats.NotOptimized = agg.NotOptimized
+	_ = db.Model(&models.AIAgentSEOJobItem{}).Where("status = ?", "unresolved").Count(&stats.Unresolved).Error
 	c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: stats})
 }
 

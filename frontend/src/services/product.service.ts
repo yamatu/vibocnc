@@ -23,6 +23,7 @@ export interface ProductFilters {
   min_price?: number | string;
   max_price?: number | string;
   sort_dir?: 'asc' | 'desc';
+  lite?: '1' | 'true' | boolean;
 }
 
 export interface ProductImportResult {
@@ -1002,7 +1003,7 @@ export class ProductService {
   static async getFeaturedProducts(limit: number = 8): Promise<Product[]> {
     try {
       // Reuse getProducts so filtering and response handling stay consistent.
-      const res = await this.getProducts({ is_featured: 'true', page_size: limit });
+      const res = await this.getProducts({ is_featured: 'true', page_size: limit, lite: '1' });
       return res.data || [];
     } catch {
       // A missing backend must not turn into fabricated prices or stock claims.
@@ -1012,7 +1013,7 @@ export class ProductService {
 
   // Search products (public)
   static async searchProducts(query: string, filters: Omit<ProductFilters, 'search'> = {}): Promise<PaginationResponse<Product>> {
-    const searchFilters = { ...filters, search: query };
+    const searchFilters = { lite: '1' as const, ...filters, search: query };
     return this.getProducts(searchFilters);
   }
 

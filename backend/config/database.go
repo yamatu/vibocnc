@@ -1142,6 +1142,9 @@ func MigratedModels() []interface{} {
 		&models.EmailSetting{},
 		&models.IndexNowSetting{},
 		&models.EmailVerificationCode{},
+		&models.EmailUnsubscribe{},
+		&models.EmailCampaign{},
+		&models.EmailCampaignRecipient{},
 		// Shipping (new template-based)
 		&models.ShippingTemplate{},
 		&models.ShippingWeightBracket{},
@@ -1174,6 +1177,8 @@ func MigratedModels() []interface{} {
 		&models.ProductCatalogImportJob{},
 		&models.VisitorLog{},
 		&models.AnalyticsSetting{},
+		&models.AnalyticsEvent{},
+		&models.AnalyticsSession{},
 		// News / Articles
 		&models.Article{},
 		&models.ArticleTranslation{},

@@ -27,6 +27,7 @@ import { ProductService } from '@/services/product.service';
 import { queryKeys } from '@/lib/react-query';
 import LanguageSelector from './LanguageSelector';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 import { localizeCategoryContent, localizeProductContent } from '@/lib/i18n/content';
 
 const navigation = [
@@ -60,6 +61,16 @@ export function Header() {
   const mobileSearchDropdownRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
+  const prefetchedRoutesRef = useRef<Set<string>>(new Set());
+  const prefetchRoute = useCallback((target: string) => {
+    if (!target || prefetchedRoutesRef.current.has(target)) return;
+    prefetchedRoutesRef.current.add(target);
+    try {
+      router.prefetch(target);
+    } catch {
+      // ignore prefetch errors
+    }
+  }, [router]);
   const { itemCount, toggleCart } = useCart();
   const { isAuthenticated, customer, logout } = useCustomer();
 
@@ -138,7 +149,9 @@ export function Header() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      router.push(href(`/products?search=${encodeURIComponent(searchQuery.trim())}`));
+      const q = searchQuery.trim();
+      trackAnalyticsEvent('search', { props: { query: q } });
+      router.push(href(`/products?search=${encodeURIComponent(q)}`));
       setSearchOpen(false);
       setSearchQuery('');
       setSuggestions([]);
@@ -239,7 +252,7 @@ export function Header() {
       <div className="site-container">
         <div className="flex h-16 items-center justify-between gap-3 sm:h-[4.25rem] sm:gap-5">
           {/* Logo */}
-          <Link prefetch={false} href={href('/')} className="group flex flex-shrink-0 items-center" aria-label="Vibocnc">
+          <Link href={href('/')} onMouseEnter={() => prefetchRoute(href('/'))} className="group flex flex-shrink-0 items-center" aria-label="Vibocnc">
             {/* Keep the only high-priority image on the homepage reserved for the Hero LCP. */}
             <Image
               src="/images/vibocnc-logo-transparent.png"
@@ -359,10 +372,10 @@ export function Header() {
                 </Link>
                 <div className="hidden items-center gap-1.5 lg:flex">
                   <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
-                  <Link prefetch={false} href="/login" className="site-nav-link">
+                  <Link href="/login" onMouseEnter={() => prefetchRoute('/login')} className="site-nav-link">
                     {t('header.login')}
                   </Link>
-                  <Link prefetch={false} href="/register" className="site-btn site-btn-primary site-btn-sm">
+                  <Link href="/register" onMouseEnter={() => prefetchRoute('/register')} className="site-btn site-btn-primary site-btn-sm">
                     {t('header.register')}
                   </Link>
                 </div>
@@ -400,9 +413,11 @@ export function Header() {
                     return <CategoriesDropdown key={item.key} active={isActive(item.href)} />;
                   }
                   return (
-                    <Link prefetch={false}
+                    <Link
                       key={item.key}
                       href={href(item.href)}
+                      onMouseEnter={() => prefetchRoute(href(item.href))}
+                      onFocus={() => prefetchRoute(href(item.href))}
                       className="site-nav-link"
                       aria-current={isActive(item.href) ? 'page' : undefined}
                     >
@@ -414,7 +429,7 @@ export function Header() {
             {navigation
               .filter((item) => item.key === 'nav.repair')
               .map((item) => (
-                <Link prefetch={false} key={item.key} href={href(item.href)} className="site-nav-cta !py-1.5 text-xs sm:text-sm" aria-current={isActive(item.href) ? 'page' : undefined}>
+                <Link key={item.key} href={href(item.href)} onMouseEnter={() => prefetchRoute(href(item.href))} onFocus={() => prefetchRoute(href(item.href))} className="site-nav-cta !py-1.5 text-xs sm:text-sm" aria-current={isActive(item.href) ? 'page' : undefined}>
                   <WrenchScrewdriverIcon className="h-4 w-4" aria-hidden="true" />
                   {t(item.key)}
                 </Link>
@@ -535,7 +550,7 @@ function CategoriesDropdown({ active = false }: { active?: boolean }) {
   const [shouldLoad, setShouldLoad] = useState(false);
   const { data: fetchedCategories = [] } = useQuery<Category[]>({
     queryKey: queryKeys.categories.tree(),
-    queryFn: () => CategoryService.getCategories(),
+    queryFn: () => CategoryService.getCategoriesLite(),
     enabled: shouldLoad,
     staleTime: 5 * 60 * 1000,
   });
@@ -595,7 +610,7 @@ function CategoriesDropdown({ active = false }: { active?: boolean }) {
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }}
       onKeyDown={(event) => { if (event.key === 'Escape') { setMenuOpen(false); event.stopPropagation(); } }}
     >
-      <Link prefetch={false}
+      <Link
         href={href('/categories')}
         aria-expanded={menuOpen}
         aria-controls="desktop-category-menu"
@@ -669,7 +684,7 @@ function MobileCategoriesMenu({ onNavigate }: { onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const { data: fetchedCategories = [] } = useQuery<Category[]>({
     queryKey: queryKeys.categories.tree(),
-    queryFn: () => CategoryService.getCategories(),
+    queryFn: () => CategoryService.getCategoriesLite(),
     enabled: open,
     staleTime: 5 * 60 * 1000,
   });

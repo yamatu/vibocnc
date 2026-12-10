@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 
 interface WhatsAppButtonProps {
   phoneNumber?: string;
@@ -16,6 +17,7 @@ export default function WhatsAppButton({
   const [isHovered, setIsHovered] = useState(false);
 
   const handleClick = () => {
+    trackAnalyticsEvent('whatsapp_click', { props: { source: 'floating_fab' } });
     const encodedMessage = encodeURIComponent(message);
     const whatsappUrl = `https://web.whatsapp.com/send?phone=${phoneNumber}&text=${encodedMessage}`;
 

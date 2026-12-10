@@ -53,7 +53,7 @@ export default function CategoriesBrandAccordion({ categories, copy }: Categorie
     if (fetchPromiseRef.current) return fetchPromiseRef.current;
 
     setLoadingChildren(true);
-    const promise = CategoryService.getCategories()
+    const promise = CategoryService.getCategoriesLite()
       .then((raw) => {
         const map: Record<number, CategoryNavigationNode[]> = {};
         for (const root of raw) {

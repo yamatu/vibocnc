@@ -139,7 +139,7 @@ func CacheTTLCategories() time.Duration {
 }
 
 func CacheTTLProducts() time.Duration {
-	return getTTLSeconds("CACHE_TTL_PRODUCTS_SECONDS", 60)
+	return getTTLSeconds("CACHE_TTL_PRODUCTS_SECONDS", 300)
 }
 
 func CacheTTLSitemap() time.Duration {

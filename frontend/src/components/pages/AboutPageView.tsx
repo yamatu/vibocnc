@@ -52,7 +52,7 @@ export default function AboutPageView({ locale, data }: { locale: PublicLocale; 
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(combinedSchema) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(combinedSchema).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') }}
       />
       {/* Hero Section */}
       <section className="site-page-hero py-24" style={heroStyle}>

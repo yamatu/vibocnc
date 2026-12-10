@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"fanuc-backend/config"
 	"fanuc-backend/models"
 	"fanuc-backend/services"
@@ -230,6 +231,11 @@ func AnalyticsMiddleware() gin.HandlerFunc {
 		}
 
 		ua := c.GetHeader("User-Agent")
+		secFetchMode := c.GetHeader("Sec-Fetch-Mode")
+		secFetchSite := c.GetHeader("Sec-Fetch-Site")
+		secChUA := c.GetHeader("Sec-CH-UA")
+		acceptLang := c.GetHeader("Accept-Language")
+		shieldCookie, _ := c.Cookie(services.ShieldCookieName)
 		method := c.Request.Method
 		referer := c.GetHeader("Referer")
 		querySku := c.Query("sku")
@@ -257,8 +263,19 @@ func AnalyticsMiddleware() gin.HandlerFunc {
 				return
 			}
 
-			isBot, botName := services.DetectBot(ua)
-			geo := services.LookupGeoIP(ip)
+			isBot, botName, dropLog := services.ClassifyBotWithShield(
+				context.Background(),
+				ip, ua, secFetchMode, secFetchSite, secChUA, acceptLang, shieldCookie, "", false,
+			)
+			if dropLog {
+				return
+			}
+			var geo *services.GeoIPResult
+			if isBot {
+				geo = &services.GeoIPResult{}
+			} else {
+				geo = services.LookupGeoIP(ip)
+			}
 
 			services.EnqueueVisitorLog(models.VisitorLog{
 				IPAddress:   ip,

@@ -179,12 +179,32 @@ func (cc *CategoryController) GetCategories(c *gin.Context) {
 
 	flat := c.Query("flat") == "true"
 	includeInactive := c.Query("include_inactive") == "true"
+	lite := c.Query("lite") == "1" || c.Query("lite") == "true"
 
-	query := db.Model(&models.Category{}).Preload("Translations").Order("sort_order ASC, name ASC")
 	if !includeInactive {
-		query = query.Where("is_active = ?", true)
+		cachedTree, cachedFlat, _, err := services.GetActiveCategoryIndexCached(db)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database error", Error: err.Error()})
+			return
+		}
+		if lite {
+			liteTree := services.ToLiteCategoryTree(cachedTree)
+			if flat {
+				c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: services.FlattenLiteCategoryTree(liteTree)})
+				return
+			}
+			c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: liteTree})
+			return
+		}
+		if flat {
+			c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: cachedFlat})
+			return
+		}
+		c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: cachedTree})
+		return
 	}
 
+	query := db.Model(&models.Category{}).Preload("Translations").Order("sort_order ASC, name ASC")
 	var cats []models.Category
 	if err := query.Find(&cats).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database error", Error: err.Error()})
@@ -192,23 +212,17 @@ func (cc *CategoryController) GetCategories(c *gin.Context) {
 	}
 
 	tree := services.BuildCategoryTree(cats)
-	// One grouped query supplies active-product counts for the whole tree, so
-	// storefront pages can sort brands by size without per-category requests.
-	type categoryCountRow struct {
-		CategoryID uint
-		Count      int64
-	}
-	var countRows []categoryCountRow
-	if err := db.Model(&models.Product{}).
-		Select("category_id AS category_id, COUNT(*) AS count").
-		Where("is_active = ?", true).
-		Group("category_id").
-		Scan(&countRows).Error; err == nil {
-		directCounts := make(map[uint]int64, len(countRows))
-		for _, row := range countRows {
-			directCounts[row.CategoryID] = row.Count
-		}
+	if directCounts, err := services.GetActiveCategoryProductCountsCached(db); err == nil {
 		services.AttachCategoryProductCounts(tree, directCounts)
+	}
+	if lite {
+		liteTree := services.ToLiteCategoryTree(tree)
+		if flat {
+			c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: services.FlattenLiteCategoryTree(liteTree)})
+			return
+		}
+		c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: liteTree})
+		return
 	}
 	if flat {
 		c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Categories retrieved successfully", Data: services.FlattenCategoryTree(tree)})
@@ -245,7 +259,14 @@ func (cc *CategoryController) GetCategoryByPath(c *gin.Context) {
 	}
 
 	breadcrumbNodes := categoryBreadcrumb(*node, byID)
-	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Category retrieved successfully", Data: gin.H{"category": node, "breadcrumb": breadcrumbNodes}})
+	for i := range breadcrumbNodes {
+		breadcrumbNodes[i].Children = nil
+	}
+	nodeCopy := *node
+	if c.Query("lite") == "1" || c.Query("lite") == "true" {
+		nodeCopy.Children = nil
+	}
+	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Category retrieved successfully", Data: gin.H{"category": nodeCopy, "breadcrumb": breadcrumbNodes}})
 }
 
 // GetCategoryTrail returns one active category and its breadcrumb (with
@@ -278,18 +299,10 @@ func (cc *CategoryController) GetCategoryTrail(c *gin.Context) {
 	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Category retrieved successfully", Data: gin.H{"category": node, "breadcrumb": breadcrumbNodes}})
 }
 
-// loadActiveCategoryIndex computes nested paths with one scan of active categories.
+// loadActiveCategoryIndex returns the cached active category index with computed paths and product counts.
 func loadActiveCategoryIndex() ([]services.CategoryNode, map[uint]services.CategoryNode, error) {
-	var all []models.Category
-	if err := config.GetDB().Model(&models.Category{}).Preload("Translations").Where("is_active = ?", true).Order("sort_order ASC, name ASC").Find(&all).Error; err != nil {
-		return nil, nil, err
-	}
-	flat := services.FlattenCategoryTree(services.BuildCategoryTree(all))
-	byID := make(map[uint]services.CategoryNode, len(flat))
-	for _, n := range flat {
-		byID[n.ID] = n
-	}
-	return flat, byID, nil
+	_, flat, byID, err := services.GetActiveCategoryIndexCached(config.GetDB())
+	return flat, byID, err
 }
 
 // categoryBreadcrumb follows the parent_id chain from node up to its root.

@@ -107,32 +107,33 @@ function KpiCard({
       prefetch={false}
       onMouseEnter={onHover}
       onFocus={onHover}
-      className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-200/90 hover:shadow-lg hover:shadow-slate-900/5"
+      className="group relative overflow-hidden rounded-xl border border-zinc-200/80 bg-white p-5 transition-colors duration-150 hover:border-zinc-300"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <p className="text-xs font-medium text-zinc-500">
             {title}
           </p>
           {loading ? (
             <div className="admin-shimmer mt-2.5 h-8 w-28 rounded-lg" />
           ) : (
-            <p className="mt-2 truncate text-2xl font-bold tracking-tight tabular-nums text-slate-900 sm:text-[26px]">
+            <p className="mt-2 truncate text-2xl font-semibold tracking-tight tabular-nums text-zinc-950 sm:text-[26px]">
               {value}
             </p>
           )}
         </div>
         <div
-          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm ${accentGradient}`}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200/80 bg-zinc-50 text-zinc-600 transition-colors group-hover:bg-zinc-900 group-hover:text-white group-hover:border-zinc-900"
+          data-accent={accentGradient}
         >
-          <Icon className="h-5 w-5" />
+          <Icon className="h-[18px] w-[18px]" />
         </div>
       </div>
 
       {typeof progress === 'number' && !loading && (
-        <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+        <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-zinc-100">
           <div
-            className={`h-full rounded-full bg-gradient-to-r transition-all duration-500 ${accentGradient}`}
+            className="h-full rounded-full bg-zinc-900 transition-all duration-500"
             style={{ width: `${Math.min(100, Math.max(4, progress))}%` }}
           />
         </div>
@@ -352,106 +353,92 @@ export default function AdminDashboard() {
       title: locale === 'zh' ? '新增产品' : 'Add Product',
       desc: locale === 'zh' ? '快速上架 CNC 备件与型号参数' : 'Create a new CNC part listing',
       icon: PlusIcon,
-      tone: 'bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
     {
       href: '/admin/orders',
       title: t('nav.orders', locale === 'zh' ? '订单管理' : 'Orders'),
       desc: locale === 'zh' ? '核验付款、发货追踪与订单处理' : 'Fulfill and track customer orders',
       icon: ShoppingBagIcon,
-      tone: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
     {
       href: '/admin/ebay-import-drafts',
       title: t('nav.ebayDrafts', locale === 'zh' ? 'eBay 采集草稿' : 'eBay Drafts'),
       desc: locale === 'zh' ? '审核导入草稿并一键发布上架' : 'Review scraped listings & publish',
       icon: ClipboardDocumentListIcon,
-      tone: 'bg-orange-50 text-orange-600 group-hover:bg-orange-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
     {
       href: '/admin/media',
       title: t('nav.media', locale === 'zh' ? '媒体库' : 'Media Library'),
       desc: locale === 'zh' ? '哈希去重图库与水印统一管理' : 'Deduplicated assets & watermarks',
       icon: PhotoIcon,
-      tone: 'bg-violet-50 text-violet-600 group-hover:bg-violet-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
     {
       href: '/admin/analytics',
       title: t('nav.analytics', locale === 'zh' ? '访客分析' : 'Visitor Analytics'),
       desc: locale === 'zh' ? '全球流量分布与热门 SKU 访问' : 'Global traffic map & top SKUs',
       icon: ChartBarIcon,
-      tone: 'bg-cyan-50 text-cyan-600 group-hover:bg-cyan-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
     {
       href: '/admin/ai-seo',
       title: t('nav.aiSeo', locale === 'zh' ? 'AI SEO 任务' : 'AI SEO Jobs'),
       desc: locale === 'zh' ? '批量生成多语言 SEO 与智能分类' : 'Bulk multilingual SEO & taxonomy',
       icon: SparklesIcon,
-      tone: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white',
+      tone: 'bg-zinc-100 text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white',
     },
   ];
 
   return (
     <AdminLayout>
       <div className="space-y-6">
-        {/* Hero Control Header */}
-        <section className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-gradient-to-br from-[#0b162c] via-[#102447] to-[#153a7a] px-6 py-6 text-white shadow-lg shadow-slate-900/15 sm:px-7">
-          {/* Architectural technical grid accent */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-20"
-            style={{
-              backgroundImage:
-                'linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)',
-              backgroundSize: '32px 32px',
-            }}
-          />
-          <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blue-500/20 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 right-24 h-56 w-56 rounded-full bg-orange-500/15 blur-3xl" />
-
-          <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+        {/* Minimalist Control Header */}
+        <section className="rounded-xl border border-zinc-200/80 bg-white px-5 py-5 sm:px-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-blue-100 backdrop-blur-xs">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>
-                  {locale === 'zh' ? 'Vibocnc 智能控制中心' : 'Vibocnc Operations Console'}
-                </span>
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-zinc-500">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>{locale === 'zh' ? 'Vibocnc 控制中心' : 'Vibocnc Console'}</span>
                 {formattedUpdatedTime && (
-                  <span className="text-blue-200/70">· {formattedUpdatedTime}</span>
+                  <span className="text-zinc-400">· {formattedUpdatedTime}</span>
                 )}
               </div>
-              <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-[28px]">
+              <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl">
                 {greeting}, {user?.full_name || user?.username || 'Admin'}
               </h2>
-              <p className="mt-1 max-w-2xl text-sm text-blue-100/80">
+              <p className="mt-1 max-w-2xl text-sm text-zinc-500">
                 {t(
                   'dashboard.welcome',
                   locale === 'zh'
-                    ? '实时掌握站点营收走势、订单履约与商品目录健康度。按 Ctrl+K 可秒速跳转任意模块。'
-                    : 'Live revenue pulse, order queue, and catalog health at a glance. Press Ctrl+K anytime to jump anywhere.'
+                    ? '实时掌握站点营收走势、订单履约与商品目录状态。按 Ctrl+K 快速跳转任意模块。'
+                    : 'Revenue, order fulfillment, and catalog overview at a glance. Press Ctrl+K to jump anywhere.'
                 )}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleManualRefresh}
                 disabled={isManualRefreshing || isStatsFetching}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-xs hover:bg-white/20 disabled:opacity-60 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 disabled:opacity-60 transition-colors"
               >
                 <ArrowPathIcon
-                  className={`h-4 w-4 ${isManualRefreshing || isStatsFetching ? 'animate-spin' : ''}`}
+                  className={`h-4 w-4 text-zinc-500 ${isManualRefreshing || isStatsFetching ? 'animate-spin' : ''}`}
                 />
-                <span>{locale === 'zh' ? '实时刷新' : 'Refresh'}</span>
+                <span>{locale === 'zh' ? '刷新' : 'Refresh'}</span>
               </button>
 
               <Link
                 href="/admin/orders"
                 prefetch={false}
                 onMouseEnter={() => prefetch('/admin/orders')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-xs hover:bg-white/20 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 transition-colors"
               >
-                <ShoppingBagIcon className="h-4 w-4" />
+                <ShoppingBagIcon className="h-4 w-4 text-zinc-500" />
                 <span>{locale === 'zh' ? '订单中心' : 'Orders'}</span>
               </Link>
 
@@ -459,9 +446,9 @@ export default function AdminDashboard() {
                 href="/admin/products/new"
                 prefetch={false}
                 onMouseEnter={() => prefetch('/admin/products/new')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#f26b1d] to-[#f97316] px-4 py-2 text-xs font-semibold text-white shadow-md shadow-orange-950/30 hover:brightness-110 transition-all"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 transition-colors"
               >
-                <PlusIcon className="h-4 w-4 stroke-[2.5]" />
+                <PlusIcon className="h-4 w-4 stroke-[2]" />
                 <span>{locale === 'zh' ? '新增产品' : 'New Product'}</span>
               </Link>
             </div>
@@ -704,7 +691,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-500"
+                      className="h-full rounded-full bg-zinc-900 transition-all duration-500"
                       style={{ width: `${Math.min(100, activeProductRate)}%` }}
                     />
                   </div>
@@ -726,7 +713,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500"
+                      className="h-full rounded-full bg-zinc-700 transition-all duration-500"
                       style={{ width: `${Math.min(100, paidOrderRatio)}%` }}
                     />
                   </div>
@@ -748,7 +735,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-orange-400 to-amber-500 transition-all duration-500"
+                      className="h-full rounded-full bg-zinc-500 transition-all duration-500"
                       style={{ width: `${Math.min(100, Math.max(featuredProductRate, stats.featured_products > 0 ? 4 : 0))}%` }}
                     />
                   </div>
@@ -1054,7 +1041,7 @@ export default function AdminDashboard() {
                           {sharePct > 0 && (
                             <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-100">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"
+                                className="h-full rounded-full bg-zinc-800"
                                 style={{ width: `${sharePct}%` }}
                               />
                             </div>

@@ -258,7 +258,7 @@ export default function AIJobCenterPage() {
   return (
     <AdminLayout>
       <div className="mx-auto max-w-7xl space-y-6">
-        <section className="rounded-2xl bg-gradient-to-r from-violet-700 to-indigo-700 px-6 py-6 text-white shadow-sm">
+        <section className="rounded-xl border border-zinc-800 bg-zinc-900 px-6 py-5 text-white">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
             <div className="flex gap-3">
               <SparklesIcon className="mt-0.5 h-7 w-7 shrink-0" />

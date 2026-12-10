@@ -84,6 +84,7 @@ async function getServerSideData(searchParams: { [key: string]: string | string[
     page,
     page_size: 12,
     content_type: 'news',
+    lite: '1',
   });
   if (page > Math.max(1, data.total_pages)) notFound();
 

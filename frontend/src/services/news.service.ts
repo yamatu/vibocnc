@@ -12,6 +12,7 @@ export interface NewsFilters {
   is_published?: string;
   is_featured?: string | boolean;
   content_type?: 'news' | 'blog';
+  lite?: '1' | 'true' | boolean;
 }
 
 // ---------------------------------------------------------------------------

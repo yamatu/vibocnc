@@ -6,6 +6,7 @@ import { CalendarDaysIcon, EyeIcon, ArrowLeftIcon, UserIcon } from '@heroicons/r
 import Layout from '@/components/layout/Layout';
 import type { Article } from '@/types';
 import MarkdownContent from '@/components/content/MarkdownContent';
+import ShareButtons from '@/components/social/ShareButtons';
 import { usePublicI18n } from '@/lib/i18n/PublicI18nProvider';
 import { hasTranslationForLocale } from '@/lib/i18n/content';
 
@@ -28,6 +29,10 @@ export default function ArticleDetailClient({
   const basePath = article.content_type === 'blog' ? '/blog' : '/news';
   const sectionName = t(article.content_type === 'blog' ? 'nav.blog' : 'nav.news');
   const localeTag = (contentLocale || locale) === 'zh' ? 'zh-CN' : (contentLocale || locale);
+  const canonicalArticlePath = article.public_path || `${basePath}/${article.slug}`;
+  const sharePath = hasTranslationForLocale(article.translations, locale)
+    ? href(canonicalArticlePath)
+    : canonicalArticlePath;
   const relatedHref = (related: Article) => {
     const path = related.public_path || `/${related.content_type}/${related.slug}`;
     return hasTranslationForLocale(related.translations, locale)
@@ -76,15 +81,18 @@ export default function ArticleDetailClient({
                 {article.title}
               </h1>
               {article.summary && (
-                <p className="text-lg text-gray-600 mb-6">{article.summary}</p>
+                <div className="geo-quick-answer mb-6 rounded-xl border border-blue-100 bg-blue-50/70 p-4 sm:p-5">
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-blue-700">
+                    {article.content_type === 'blog' ? 'Technical Summary / Quick Answer' : 'Key Summary'}
+                  </div>
+                  <p className="text-base leading-relaxed text-slate-800">{article.summary}</p>
+                </div>
               )}
-              <div className="flex flex-wrap items-center gap-4 text-sm text-gray-500 pb-6 border-b border-gray-200">
-                {article.author?.full_name && (
-                  <span className="flex items-center gap-1.5">
-                    <UserIcon className="h-4 w-4" />
-                    {article.author.full_name}
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-500 pb-6 border-b border-gray-200">
+                <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                  <UserIcon className="h-4 w-4 text-blue-600" />
+                  {article.author?.full_name || 'Vibocnc Automation Engineering Team'}
+                </span>
                 <span className="flex items-center gap-1.5">
                   <CalendarDaysIcon className="h-4 w-4" />
                   {new Date(article.published_at || article.created_at).toLocaleDateString(localeTag, {
@@ -93,19 +101,47 @@ export default function ArticleDetailClient({
                     day: 'numeric',
                   })}
                 </span>
+                {article.updated_at && (
+                  <span className="text-xs text-slate-500">
+                    Updated {new Date(article.updated_at).toLocaleDateString(localeTag, {
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </span>
+                )}
                 <span className="flex items-center gap-1.5">
                   <EyeIcon className="h-4 w-4" />
                   {t('common.views', { count: article.view_count })}
                 </span>
                 <span>{t('common.readTime', { count: readTime })}</span>
               </div>
+              <ShareButtons
+                title={article.title}
+                path={sharePath}
+                description={article.summary || article.meta_description}
+                variant="compact"
+                entity="article"
+                className="pt-4"
+              />
             </div>
           </header>
 
           {/* Article Content */}
-          <article className="py-8 sm:py-10" lang={contentLocale || locale}>
+          <article className="article-body py-8 sm:py-10" lang={contentLocale || locale}>
             <MarkdownContent content={article.content} minHeadingLevel={2} className="max-w-none text-lg" />
           </article>
+
+          {/* Bottom Share Card */}
+          <div className="pb-8">
+            <ShareButtons
+              title={article.title}
+              path={sharePath}
+              description={article.summary || article.meta_description}
+              variant="card"
+              entity="article"
+            />
+          </div>
 
           {relatedArticles.length > 0 && (
             <aside className="border-t border-gray-200 py-8" aria-labelledby="related-articles-title">
@@ -128,12 +164,12 @@ export default function ArticleDetailClient({
           )}
 
           <aside className="border-t border-gray-200 py-8" aria-label="Related Vibocnc resources">
-            <h2 className="mb-4 text-xl font-bold text-gray-900">Explore related resources</h2>
+            <h2 className="mb-4 text-xl font-bold text-gray-900">Explore OEM Parts & Technical Support</h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Link href={href('/products')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Automation parts →</Link>
-              <Link href={href('/categories')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Product categories →</Link>
-              <Link href={href('/repair-request')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Repair evaluation →</Link>
-              <Link href={href('/contact')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Ask our team →</Link>
+              <Link href={href('/categories/fanuc')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">FANUC CNC Parts →</Link>
+              <Link href={href('/categories/siemens')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Siemens SIMATIC / SINAMICS →</Link>
+              <Link href={href('/categories/mitsubishi')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Mitsubishi MELSERVO / PLC →</Link>
+              <Link href={href('/repair-request')} className="rounded-lg border border-gray-200 p-4 text-sm font-semibold text-[var(--site-primary)] hover:border-blue-300">Request Repair / Quote →</Link>
             </div>
           </aside>
 

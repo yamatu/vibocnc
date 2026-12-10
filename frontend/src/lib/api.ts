@@ -8,6 +8,7 @@ declare module 'axios' {
 }
 import Cookies from 'js-cookie';
 import { toast } from 'react-hot-toast';
+import { SHIELD_INTERNAL_HEADER, getInternalSSRToken } from '@/lib/bot-shield';
 
 // API Configuration
 const resolveApiBaseUrl = () => {
@@ -90,9 +91,17 @@ function serverCacheTagsFor(url: string): string[] {
 }
 
 if (typeof window === 'undefined') {
-  api.interceptors.request.use((config) => {
+  api.interceptors.request.use(async (config) => {
     const method = (config.method || 'get').toLowerCase();
     const url = config.url || '';
+    if (url.startsWith('/public/')) {
+      try {
+        config.headers = config.headers || ({} as typeof config.headers);
+        config.headers[SHIELD_INTERNAL_HEADER] = await getInternalSSRToken();
+      } catch {
+        // ignore
+      }
+    }
     if (method === 'get' && url.startsWith('/public/') && !config.headers?.Authorization) {
       config.adapter = 'fetch';
       config.fetchOptions = {

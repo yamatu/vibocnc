@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import { permanentRedirect, redirect } from 'next/navigation';
-import { Suspense } from 'react';
+import { cache, Suspense } from 'react';
 import { ProductService } from '@/services/product.service';
 import { CategoryService } from '@/services/category.service';
 import type { Category, CategoryNavigationNode, Product } from '@/types';
@@ -100,11 +100,13 @@ function buildCategoryRedirectPath(category: CategoryNode | null, params: PageSe
   return queryString ? `${categoryPath}?${queryString}` : categoryPath;
 }
 
+const getCategoriesLiteCached = cache(() => CategoryService.getCategoriesLite());
+
 async function resolveCategory(rawValue?: string): Promise<CategoryNode | null> {
   if (!rawValue) return null;
 
   try {
-    const categories = await CategoryService.getCategories();
+    const categories = await getCategoriesLiteCached();
     return findCategoryByParam(categories as CategoryNode[], rawValue);
   } catch {
     return null;
@@ -114,7 +116,7 @@ async function resolveCategory(rawValue?: string): Promise<CategoryNode | null> 
 async function resolveBrandCategory(rawBrand?: string): Promise<CategoryNode | null> {
   if (!rawBrand) return null;
   try {
-    const categories = await CategoryService.getCategories();
+    const categories = await getCategoriesLiteCached();
     return findBrandCategory(categories as CategoryNode[], rawBrand);
   } catch {
     return null;
@@ -268,8 +270,9 @@ async function getServerSideData(searchParams: PageSearchParams, locale: PublicL
         is_active: 'true',
         page,
         page_size: pageSize,
+        lite: '1',
       }),
-      CategoryService.getCategories(),
+      getCategoriesLiteCached(),
     ]);
 
     const parsedCategoryId = categoryId ? Number.parseInt(categoryId, 10) : null;

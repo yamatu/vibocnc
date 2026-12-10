@@ -60,7 +60,7 @@ export default function CategoryProductsClient({
   // filter changes fetch on the client.
   const { data: productsResponse, isLoading, error } = useQuery({
     queryKey: queryKeys.products.list(filters),
-    queryFn: () => ProductService.getProducts(filters),
+    queryFn: () => ProductService.getProducts({ ...filters, lite: '1' }),
     initialData: initialPage && sameCategoryFilters(filters, serverFilters) ? initialPage : undefined,
     staleTime: 5 * 60 * 1000,
   });

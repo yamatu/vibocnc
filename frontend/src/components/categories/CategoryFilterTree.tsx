@@ -65,7 +65,7 @@ export default function CategoryFilterTree({
     if (fetchPromiseRef.current) return fetchPromiseRef.current;
 
     setLoadingFullTree(true);
-    const promise = CategoryService.getCategories()
+    const promise = CategoryService.getCategoriesLite()
       .then((raw) => {
         const localized = raw.map((item) => localizeCategoryContent(item, locale));
         const normalized = buildFullPublicNavigationTree(localized, selectedCategoryId);

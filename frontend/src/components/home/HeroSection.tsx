@@ -206,8 +206,10 @@ export function HeroSection({ content }: Props) {
           aria-hidden="true"
           fill
           className="hero-backdrop-drift scale-110 object-cover opacity-70 blur-2xl"
-          sizes="(min-width: 1024px) 50vw, 100vw"
-          quality={72}
+          sizes="64px"
+          quality={20}
+          loading="lazy"
+          fetchPriority="low"
           onError={handleImageError}
         />
         <Image

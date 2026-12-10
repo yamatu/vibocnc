@@ -10,6 +10,7 @@ import { useAdminI18n } from '@/lib/admin-i18n';
 import { useAuth } from '@/hooks/useAuth';
 import type { EmailSettings, ResendWebhook } from '@/services/email.service';
 import { getErrorMessage } from '@/lib/errors';
+import EmailMarketingPanel from '@/components/admin/email/EmailMarketingPanel';
 
 type Tab = 'mailbox' | 'settings' | 'send' | 'marketing' | 'webhooks';
 
@@ -152,6 +153,7 @@ export default function AdminEmailPage() {
     return [mk1, mk2];
   });
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [mk, setMk] = useState({ subject: '', html: '', text: '', test_to: '', limit: 100 });
   const [single, setSingle] = useState({ to: '', subject: '', html: '', text: '' });
 
@@ -191,6 +193,7 @@ export default function AdminEmailPage() {
 
   const canSendMarketing = useMemo(() => Boolean(form.enabled && form.marketing_enabled), [form.enabled, form.marketing_enabled]);
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const broadcastMutation = useMutation({
     mutationFn: async () => EmailService.broadcast({
       subject: mk.subject,
@@ -792,112 +795,7 @@ export default function AdminEmailPage() {
             </div>
           </div>
         ) : tab === 'marketing' ? (
-          <div className="bg-white rounded-lg shadow p-6 space-y-4">
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              {t('email.marketing.deliveryHint', locale === 'zh' ? '营销邮件只发送给已验证且格式有效的唯一邮箱。单次最多 500 封；建议先填写测试收件人确认模板。' : 'Marketing sends only to unique, verified, valid customer emails. Each broadcast is capped at 500 recipients; send a test first to verify the template.')}
-            </div>
-            <div className="text-sm text-gray-600">
-              {canSendMarketing ? (
-                <div>
-                  {t('email.marketing.placeholders', locale === 'zh' ? '支持占位符：' : 'Placeholders supported:')}{' '}
-                  <span className="font-mono">{'{{full_name}}'}</span>, <span className="font-mono">{'{{email}}'}</span>
-                </div>
-              ) : (
-                <div className="text-red-600">
-                  {t('email.marketing.enableFirst', locale === 'zh' ? '请先在“设置”中开启：启用邮件 + 营销邮件。' : 'Enable Email + Marketing in Settings first.')}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-md border border-gray-200 bg-gray-50 p-4">
-              <div className="text-sm font-semibold text-gray-900 mb-3">{t('email.modules.title', locale === 'zh' ? '模块（在此编辑内容）' : 'Modules (edit text here)')}</div>
-              <ModuleEditor modules={modules} setModules={setModules} />
-              <div className="mt-3 text-xs text-gray-500">
-                {t(
-                  'email.modules.hint2',
-                  locale === 'zh' ? '编辑模块会自动生成 HTML；最终微调请使用下方 HTML 字段。' : 'Editing modules regenerates HTML automatically. Use the HTML field below for final tweaks.'
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('email.subject', locale === 'zh' ? '主题' : 'Subject')}</label>
-              <input
-                value={mk.subject}
-                onChange={(e) => setMk((p) => ({ ...p, subject: e.target.value }))}
-                className="block w-full rounded-md border border-gray-300 px-3 py-2"
-                placeholder={t('email.marketing.subjectPh', locale === 'zh' ? '新品 / 促销 / 更新' : 'New arrivals / Promotion / Update')}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">HTML</label>
-              <textarea
-                value={mk.html}
-                onChange={(e) => setMk((p) => ({ ...p, html: e.target.value }))}
-                className="block w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs"
-                rows={12}
-                placeholder="<h1>Hello {{full_name}}</h1>..."
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('email.textOptional', locale === 'zh' ? '纯文本（可选）' : 'Text (optional)')}</label>
-              <textarea
-                value={mk.text}
-                onChange={(e) => setMk((p) => ({ ...p, text: e.target.value }))}
-                className="block w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-xs"
-                rows={6}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('email.marketing.testTo', locale === 'zh' ? '测试收件人（可选）' : 'Test to (optional)')}</label>
-                <input
-                  value={mk.test_to}
-                  onChange={(e) => setMk((p) => ({ ...p, test_to: e.target.value }))}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2"
-                  placeholder="test@example.com"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('email.marketing.limit', locale === 'zh' ? '发送上限（0 = 全部）' : 'Limit (0 = all)')}</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={mk.limit}
-                  onChange={(e) => setMk((p) => ({ ...p, limit: Number(e.target.value) }))}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2"
-                />
-              </div>
-              <div className="flex items-end justify-end">
-                <button
-                  type="button"
-                  disabled={!canSendMarketing || broadcastMutation.isPending}
-                  onClick={() => broadcastMutation.mutate()}
-                  className="w-full rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-60"
-                >
-                  {broadcastMutation.isPending
-                    ? t('common.sending', locale === 'zh' ? '发送中...' : 'Sending...')
-                    : mk.test_to
-                      ? t('email.test.send', locale === 'zh' ? '发送测试' : 'Send test')
-                      : t('email.marketing.sendBroadcast', locale === 'zh' ? '开始群发' : 'Send broadcast')}
-                </button>
-              </div>
-            </div>
-
-            <div className="border-t pt-4">
-              <div className="text-sm font-semibold text-gray-900 mb-2">{t('common.preview', locale === 'zh' ? '预览' : 'Preview')}</div>
-              <iframe
-                title="email-preview"
-                sandbox=""
-                style={{ width: '100%', height: 520, border: '1px solid #e5e7eb', borderRadius: 10, background: '#fff' }}
-                srcDoc={mk.html}
-              />
-            </div>
-          </div>
+          <EmailMarketingPanel canSendMarketing={Boolean(canSendMarketing)} locale={locale} />
         ) : (
           <div className="bg-white rounded-lg shadow p-6 space-y-4">
             <div className="text-sm text-gray-600">

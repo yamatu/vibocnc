@@ -1,14 +1,19 @@
 package controllers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fanuc-backend/config"
 	"fanuc-backend/models"
 	"fanuc-backend/utils"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +21,35 @@ import (
 )
 
 type UploadController struct{}
+
+var allowedUploadImageMIMEs = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
+func sniffUploadedImageMIME(fh *multipart.FileHeader) (string, error) {
+	f, err := fh.Open()
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, err := f.Read(buf)
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	return http.DetectContentType(buf[:n]), nil
+}
+
+func randomHexSuffix(nBytes int) string {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
 
 // BatchUploadImages uploads multiple images for a product
 func (uc *UploadController) BatchUploadImages(c *gin.Context) {
@@ -45,7 +79,7 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{
 			Success: false,
 			Message: "Database error",
-			Error:   err.Error(),
+			Error:   "database_error",
 		})
 		return
 	}
@@ -56,7 +90,7 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.APIResponse{
 			Success: false,
 			Message: "Failed to parse multipart form",
-			Error:   err.Error(),
+			Error:   "invalid_multipart_form",
 		})
 		return
 	}
@@ -72,14 +106,23 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 	}
 
 	uploadPath := config.UploadPath()
+	absUploadRoot, err := filepath.Abs(uploadPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.APIResponse{
+			Success: false,
+			Message: "Invalid upload path",
+			Error:   "upload_path_error",
+		})
+		return
+	}
 
 	// Ensure upload directory exists
 	// #nosec G703 -- uploadPath is server-controlled UPLOAD_PATH configuration.
-	if err := os.MkdirAll(uploadPath, 0755); err != nil {
+	if err := os.MkdirAll(absUploadRoot, 0755); err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{
 			Success: false,
 			Message: "Failed to create upload directory",
-			Error:   err.Error(),
+			Error:   "upload_dir_error",
 		})
 		return
 	}
@@ -95,13 +138,21 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 		}
 	}
 
+	safePrefix := strings.Trim(utils.CleanFilename(product.Model), "._-")
+	if safePrefix == "" {
+		safePrefix = fmt.Sprintf("product_%d", product.ID)
+	}
+	if len(safePrefix) > 64 {
+		safePrefix = safePrefix[:64]
+	}
+
 	// Process each file
 	for _, file := range files {
 		result := map[string]interface{}{
 			"filename": file.Filename,
 		}
 
-		// Validate file type
+		// Validate extension
 		if !utils.ValidateImageExtension(file.Filename) {
 			result["error"] = "Invalid file type. Only JPG, JPEG, PNG, GIF, and WebP are allowed"
 			results = append(results, result)
@@ -111,33 +162,46 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 
 		// Validate file size
 		maxSize := int64(10 * 1024 * 1024) // 10MB
-		if file.Size > maxSize {
-			result["error"] = "File size exceeds 10MB limit"
+		if file.Size <= 0 || file.Size > maxSize {
+			result["error"] = "File size must be between 1B and 10MB"
 			results = append(results, result)
 			errorCount++
 			continue
 		}
 
-		// Generate unique filename
-		timestamp := time.Now().Unix()
+		// Verify actual file content magic bytes (blocks spoofed HTML/JS/SVG)
+		detectedMIME, sniffErr := sniffUploadedImageMIME(file)
+		if sniffErr != nil || !allowedUploadImageMIMEs[detectedMIME] {
+			result["error"] = "Invalid image content detected"
+			results = append(results, result)
+			errorCount++
+			continue
+		}
+
 		cleanOriginalName := utils.CleanFilename(file.Filename)
-		ext := filepath.Ext(cleanOriginalName)
-		newFilename := fmt.Sprintf("%s_%d%s", product.Model, timestamp, ext)
-		filePath := filepath.Join(uploadPath, newFilename)
+		ext := strings.ToLower(filepath.Ext(cleanOriginalName))
+		newFilename := fmt.Sprintf("%s_%d_%s%s", safePrefix, time.Now().Unix(), randomHexSuffix(4), ext)
+		filePath := filepath.Join(absUploadRoot, newFilename)
+
+		// Enforce strict containment inside upload root (blocks path traversal)
+		absTarget, absErr := filepath.Abs(filePath)
+		rel, relErr := filepath.Rel(absUploadRoot, absTarget)
+		if absErr != nil || relErr != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			result["error"] = "Invalid target filename"
+			results = append(results, result)
+			errorCount++
+			continue
+		}
 
 		// Save file
-		if err := c.SaveUploadedFile(file, filePath); err != nil {
-			result["error"] = "Failed to save file: " + err.Error()
+		if err := c.SaveUploadedFile(file, absTarget); err != nil {
+			result["error"] = "Failed to save file"
 			results = append(results, result)
 			errorCount++
 			continue
 		}
 
-		// Store as a relative URL so it works behind host Nginx (TLS) and in docker.
-		// The host reverse-proxy should serve /uploads/* to the backend.
 		imageURL := fmt.Sprintf("/uploads/%s", newFilename)
-
-		// Add to current URLs
 		currentURLs = append(currentURLs, imageURL)
 
 		result["success"] = true
@@ -154,7 +218,7 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, models.APIResponse{
 				Success: false,
 				Message: "Failed to serialize image URLs",
-				Error:   err.Error(),
+				Error:   "serialize_error",
 			})
 			return
 		}
@@ -164,7 +228,7 @@ func (uc *UploadController) BatchUploadImages(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, models.APIResponse{
 				Success: false,
 				Message: "Failed to update product with image URLs",
-				Error:   err.Error(),
+				Error:   "update_error",
 			})
 			return
 		}

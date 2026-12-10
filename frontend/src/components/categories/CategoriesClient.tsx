@@ -70,7 +70,7 @@ export default function CategoriesClient({ initialCategories = [] }: CategoriesC
     try {
       setLoading(true);
       // 使用 CategoryService，这样当后端不可用时可以返回 mock 数据
-      const cats = await CategoryService.getCategories();
+      const cats = await CategoryService.getCategoriesLite();
       const activeCategories = (cats || [])
         .filter((cat: Category) => cat.is_active)
         .sort((a: Category, b: Category) => a.sort_order - b.sort_order);

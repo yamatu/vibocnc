@@ -29,7 +29,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
 
   experimental: {
-    optimizePackageImports: ['@heroicons/react', 'lucide-react', 'react-icons'],
+    optimizePackageImports: ['@heroicons/react', 'lucide-react', 'react-icons', '@headlessui/react'],
+    // Keep client-side App Router cache warm during storefront browsing so
+    // switching back and forth between visited catalog/article pages is 0ms.
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
     // inlineCss was turned off: it repeated ~205 KB of CSS inside every HTML
     // response (500k+ product pages), which browsers and crawlers cannot cache.
   },

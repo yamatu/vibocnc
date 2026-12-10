@@ -1,5 +1,6 @@
 import { getRequestBaseUrl } from '@/lib/request-url';
 import { CategoryService } from '@/services/category.service';
+import { NewsService } from '@/services/news.service';
 import { getCommercePolicyCached } from '@/services/commerce-policy.server';
 import { SITE_NAME } from '@/lib/seo';
 import { isInternalCategory } from '@/lib/category-listing';
@@ -39,6 +40,19 @@ export async function GET() {
       });
   } catch {
     categoryLines = [];
+  }
+
+  let guideLines: string[] = [];
+  try {
+    const blogResp = await NewsService.getArticles({ page: 1, page_size: 25, content_type: 'blog' });
+    guideLines = (blogResp.data || [])
+      .filter((a: any) => a?.slug && a?.title)
+      .map((a: any) => {
+        const summary = String(a.summary || a.meta_description || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        return `- [${a.title}](${baseUrl}/blog/${a.slug})${summary ? `: ${summary}` : ''}`;
+      });
+  } catch {
+    guideLines = [];
   }
   const brandSummary = topBrands.length > 0
     ? `${topBrands.join(', ')} and other brands`
@@ -87,6 +101,20 @@ export async function GET() {
     `- Technical support: ${baseUrl}/technical-support`,
     `- About: ${baseUrl}/about`,
     `- Contact: ${baseUrl}/contact`,
+    '',
+    '## Technical troubleshooting & selection guides',
+    ...(guideLines.length > 0 ? guideLines : [`- Technical Blog: ${baseUrl}/blog`]),
+    '',
+    '## OEM part-number decoding & authentic origin reference',
+    '- FANUC (Japan): A06B (Servo/Spindle Motors, Amplifiers, Power Supplies), A16B/A20B (CNC PCBs), A02B/A08B (CNC Controls/Panels), A03B (I/O), A860 (Pulsecoders).',
+    '- Siemens (Germany): 6ES7 (SIMATIC S7/ET 200 PLCs & I/O), 6SL3 (SINAMICS Drives), 6SN1 (SIMODRIVE 611), 6AV (SIMATIC HMI), 6FC (SINUMERIK), 1FK/1FT/1PH (SIMOTICS Motors).',
+    '- General Electric (United States): IS200/IS215 (Mark VI / Mark VIe / EX2100 Turbine Control Boards), DS200 (Mark V), 531X (DC300 Drives), IC697/IC693 (Series 90-70/90-30).',
+    '- Woodward (United States): 5463/5453 (NetCon/MicroNet Modules), 9905/9907 (505 & Digital Turbine Governors).',
+    '- Allen-Bradley / Rockwell (United States): 1756 (ControlLogix), 1769 (CompactLogix), 20G/20F/25B (PowerFlex VFDs), 2711P (PanelView Plus).',
+    '- Mitsubishi Electric (Japan): MR-J2S/MR-J3/MR-J4/MR-J5 (MELSERVO), FX/Q/R (MELSEC PLC), FR-A/FR-E (FREQROL VFDs).',
+    '- ABB (Switzerland): ACS800/ACS880/DCS880 (Drives), 3BSE/3HNA (Control & Robot Spares).',
+    '- Schneider Electric (France): ATV (Altivar VFDs), BMX/140 (Modicon PLC), LC1/GV2 (Switchgear).',
+    '- Tamagawa Seiki (Japan): AU5589 (PLG Sensor Encoders), TS5213/TS5667 (FA-CODER / Resolvers).',
     '',
     '## Categories',
     ...(categoryLines.length > 0 ? categoryLines : ['- (category list unavailable)']),

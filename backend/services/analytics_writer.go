@@ -76,6 +76,7 @@ func InvalidateTrackingCache() {
 	trackingCacheMu.Lock()
 	trackingCacheInit = false
 	trackingCacheMu.Unlock()
+	invalidateCollectSettings()
 }
 
 // ---------------------------------------------------------------------------

@@ -123,9 +123,23 @@ func (cc *CustomerController) Register(c *gin.Context) {
 		return
 	}
 
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	req.FullName = strings.TrimSpace(req.FullName)
+	req.Phone = strings.TrimSpace(req.Phone)
+	req.Company = strings.TrimSpace(req.Company)
+
 	db := config.GetDB()
 
-	// Email verification (optional, controlled by admin settings)
+	var existingCustomer models.Customer
+	if err := db.Where("LOWER(email) = ?", req.Email).First(&existingCustomer).Error; err == nil {
+		c.JSON(http.StatusConflict, models.APIResponse{
+			Success: false,
+			Message: "Email already registered",
+			Error:   "email_exists",
+		})
+		return
+	}
+
 	if setting, err := services.GetOrCreateEmailSetting(db); err == nil {
 		if setting.Enabled && setting.VerificationEnabled {
 			if strings.TrimSpace(req.EmailCode) == "" {
@@ -137,17 +151,6 @@ func (cc *CustomerController) Register(c *gin.Context) {
 				return
 			}
 		}
-	}
-
-	// Check if email already exists
-	var existingCustomer models.Customer
-	if err := db.Where("email = ?", req.Email).First(&existingCustomer).Error; err == nil {
-		c.JSON(http.StatusConflict, models.APIResponse{
-			Success: false,
-			Message: "Email already registered",
-			Error:   "email_exists",
-		})
-		return
 	}
 
 	// Hash password
@@ -194,6 +197,7 @@ func (cc *CustomerController) Register(c *gin.Context) {
 	}
 
 	utils.SetAuthCookie(c, utils.CustomerAuthCookieName, token, utils.CustomerJWTTTL())
+	services.SendWelcomeEmailAsync(db, customer.Email, customer.FullName)
 
 	c.JSON(http.StatusCreated, models.APIResponse{
 		Success: true,

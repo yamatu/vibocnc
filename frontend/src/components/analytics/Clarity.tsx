@@ -4,10 +4,30 @@ import { useEffect } from 'react';
 
 const CLARITY_PROJECT_ID = 't9h8f5viyl';
 
+function isAutomatedOrLegacyBotBrowser(): boolean {
+  try {
+    const nav = navigator as Navigator & { webdriver?: boolean };
+    if (nav.webdriver) return true;
+    const ua = nav.userAgent || '';
+    if (/bot|spider|crawl|headless|phantom|slimer|lighthouse|pagespeed|googleother|google-inspection|bingpreview|adidxbot|facebookexternal|meta-webindexer|bytespider|baiduspider|yandex|amazonbot/i.test(ua)) {
+      return true;
+    }
+    const chMatch = ua.match(/Chrome\/(\d+)\./i);
+    if (chMatch) {
+      const major = parseInt(chMatch[1], 10);
+      if (Number.isFinite(major) && major > 0 && major < 115) return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 export default function Clarity() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') return;
+    if (isAutomatedOrLegacyBotBrowser()) return;
 
     let loaded = false;
     let idleId: number | undefined;

@@ -238,23 +238,26 @@ func (poc *ProductOptimizationController) GetOptimizationStatus(c *gin.Context) 
 		NeedsOptimization int64   `json:"needs_optimization"`
 		AverageSEOScore   float64 `json:"average_seo_score"`
 	}
-	// Total products
-	db.Model(&models.Product{}).Where("is_active = ?", true).Count(&stats.TotalProducts)
-
-	// Optimized products (within last 30 days)
-	db.Model(&models.Product{}).Where("is_active = ? AND last_optimized_at > ?",
-		true, time.Now().AddDate(0, 0, -30)).Count(&stats.OptimizedProducts)
-
-	// Needs optimization
-	stats.NeedsOptimization = stats.TotalProducts - stats.OptimizedProducts
-
-	// Average SEO score
-	var avgResult struct {
-		AvgScore float64
+	// Single-pass aggregate for active counts + avg score instead of 3 scans on 550k+ rows.
+	var summaryAgg struct {
+		TotalProducts     int64   `gorm:"column:total_products"`
+		OptimizedProducts int64   `gorm:"column:optimized_products"`
+		AvgScore          float64 `gorm:"column:avg_score"`
 	}
-	db.Model(&models.Product{}).Where("is_active = ?", true).
-		Select("AVG(seo_score) as avg_score").Scan(&avgResult)
-	stats.AverageSEOScore = avgResult.AvgScore
+	cutoff := time.Now().AddDate(0, 0, -30)
+	_ = db.Model(&models.Product{}).
+		Where("is_active = ?", true).
+		Select(
+			"COUNT(*) AS total_products, "+
+				"COALESCE(SUM(CASE WHEN last_optimized_at > ? THEN 1 ELSE 0 END), 0) AS optimized_products, "+
+				"COALESCE(AVG(seo_score), 0) AS avg_score",
+			cutoff,
+		).
+		Scan(&summaryAgg).Error
+	stats.TotalProducts = summaryAgg.TotalProducts
+	stats.OptimizedProducts = summaryAgg.OptimizedProducts
+	stats.NeedsOptimization = stats.TotalProducts - stats.OptimizedProducts
+	stats.AverageSEOScore = summaryAgg.AvgScore
 
 	// Which model-derivable fields are still missing, per field. This is the
 	// operator-facing "did the model-number pass fill everything?" check.

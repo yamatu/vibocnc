@@ -179,7 +179,7 @@ const SIDEBAR_COLLAPSED_KEY = 'vibocnc_admin_sidebar_collapsed';
 const COLLAPSED_GROUPS_KEY = 'vibocnc_admin_collapsed_groups';
 
 // Context flag so AdminLayout inside individual pages becomes a zero-cost
-// passthrough when AdminPersistentShell is already mounted in AdminProviders.
+// passthrough when AdminPersistentShell is already mounted in Providers.
 const AdminShellContext = createContext(false);
 
 interface AdminLayoutProps {
@@ -627,23 +627,23 @@ function AdminShellInner({ children }: AdminLayoutProps) {
 
   return (
     <AdminShellContext.Provider value={true}>
-      <div className="admin-shell flex h-screen h-dvh overflow-hidden bg-[#f3f6fb] text-slate-900">
+      <div className="admin-shell flex h-screen h-dvh overflow-hidden bg-[#fafafa] text-zinc-900">
         {/* Mobile sidebar backdrop */}
         {sidebarOpen && (
           <div
-            className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs transition-opacity lg:hidden"
+            className="fixed inset-0 z-40 bg-zinc-950/35 backdrop-blur-xs transition-opacity lg:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
 
         {/* Precision Dark Sidebar */}
         <aside
-          className={`fixed inset-y-0 left-0 z-50 flex h-screen h-dvh flex-col bg-[#0b1222] text-slate-300 border-r border-slate-800/80 shadow-2xl shadow-slate-950/30 transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-50 flex h-screen h-dvh flex-col bg-white text-zinc-600 border-r border-zinc-200/80 shadow-none transition-[width,transform] duration-200 ease-out lg:static lg:translate-x-0 ${
             sidebarCollapsed ? 'lg:w-[76px] w-[264px]' : 'w-[264px]'
           } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
           {/* Brand Header */}
-          <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/[0.08] px-4">
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/80 px-4">
             <Link
               href="/admin"
               onClick={() => startNavigationFeedback('/admin')}
@@ -651,12 +651,12 @@ function AdminShellInner({ children }: AdminLayoutProps) {
               className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'lg:justify-center lg:w-full' : ''}`}
             >
               {sidebarCollapsed ? (
-                <div className="hidden lg:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold text-sm shadow-md shadow-blue-600/30">
+                <div className="hidden lg:flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white font-semibold text-sm">
                   V
                 </div>
               ) : null}
               <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-                <div className="flex items-center rounded-lg bg-white/95 px-2 py-1 shadow-xs">
+                <div className="flex items-center rounded-md px-0.5 py-0.5">
                   <Image
                     src="/images/vibocnc-logo-transparent.png"
                     alt="Vibocnc"
@@ -666,13 +666,13 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                     priority
                   />
                 </div>
-                <span className="inline-flex items-center rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-300 ring-1 ring-inset ring-blue-400/25">
-                  Pro
+                <span className="inline-flex items-center rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500 border border-zinc-200/80">
+                  Admin
                 </span>
               </div>
             </Link>
             <button
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+              className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 lg:hidden"
               onClick={() => setSidebarOpen(false)}
               aria-label="Close sidebar"
             >
@@ -690,13 +690,13 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                   value={sidebarQuery}
                   onChange={(e) => setSidebarQuery(e.target.value)}
                   placeholder={locale === 'zh' ? '筛选功能菜单...' : 'Filter navigation...'}
-                  className="w-full rounded-lg border border-white/[0.08] bg-white/[0.04] py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:border-blue-500/60 focus:bg-white/[0.07] focus:outline-none transition-colors"
+                  className="w-full rounded-lg border border-zinc-200/90 bg-zinc-50/80 py-1.5 pl-8 pr-7 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none transition-colors"
                 />
                 {sidebarQuery && (
                   <button
                     type="button"
                     onClick={() => setSidebarQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
                     aria-label="Clear filter"
                   >
                     <XMarkIcon className="h-3.5 w-3.5" />
@@ -713,7 +713,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                   setCommandQuery('');
                 }}
                 title={locale === 'zh' ? '快速搜索 (Ctrl+K)' : 'Quick Search (Ctrl+K)'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-400 hover:bg-white/[0.09] hover:text-white transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200/90 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors"
               >
                 <MagnifyingGlassIcon className="h-4 w-4" />
               </button>
@@ -721,7 +721,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
           )}
 
           {/* Categorized Navigation */}
-          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 space-y-4 admin-dark-scroll">
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2 space-y-4 admin-light-scroll">
             {filteredGroups.map((group) => {
               const hasActiveItem = group.items.some((item) => activeNav?.href === item.href);
               const isGroupCollapsed =
@@ -733,7 +733,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
-                      className="mb-1 flex w-full items-center justify-between px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-300 transition-colors"
+                      className="mb-1 flex w-full items-center justify-between px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-700 transition-colors"
                     >
                       <span>{locale === 'zh' ? group.zh : group.en}</span>
                       <ChevronDownIcon
@@ -743,7 +743,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                       />
                     </button>
                   ) : (
-                    <div className="my-2 mx-2 h-px bg-white/[0.07] first:hidden" />
+                    <div className="my-2 mx-2 h-px bg-zinc-200/70 first:hidden" />
                   )}
 
                   {!isGroupCollapsed && (
@@ -764,20 +764,20 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                               sidebarCollapsed ? 'lg:justify-center lg:px-0 px-3 py-2' : 'px-3 py-2'
                             } ${
                               isActive
-                                ? 'bg-gradient-to-r from-blue-600/90 to-blue-500/80 text-white shadow-md shadow-blue-950/40'
-                                : 'text-slate-300/90 hover:bg-white/[0.06] hover:text-white'
+                                ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                                : 'text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900'
                             }`}
                           >
                             {isActive && (
-                              <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-orange-400" />
+                              <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r-full bg-zinc-900" />
                             )}
                             <item.icon
                               className={`h-[18px] w-[18px] shrink-0 transition-colors ${
                                 sidebarCollapsed ? 'lg:mr-0 mr-3' : 'mr-2.5'
                               } ${
                                 isActive
-                                  ? 'text-white'
-                                  : 'text-slate-400 group-hover:text-blue-300'
+                                  ? 'text-zinc-900'
+                                  : 'text-zinc-400 group-hover:text-zinc-700'
                               }`}
                             />
                             <span className={`truncate ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
@@ -800,14 +800,14 @@ function AdminShellInner({ children }: AdminLayoutProps) {
           </nav>
 
           {/* Sidebar Footer: Collapse + User Info */}
-          <div className="shrink-0 border-t border-white/[0.08] bg-[#080e1b]/90 p-3">
+          <div className="shrink-0 border-t border-zinc-200/80 bg-zinc-50/50 p-3">
             <div className={`flex items-center gap-2.5 ${sidebarCollapsed ? 'lg:justify-center' : ''}`}>
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white shadow-sm">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-zinc-900">
                 {initials}
               </div>
               <div className={`min-w-0 flex-1 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-                <p className="truncate text-xs font-semibold text-white">{displayName}</p>
-                <p className="truncate text-[11px] uppercase tracking-wider text-slate-400">
+                <p className="truncate text-xs font-semibold text-zinc-900">{displayName}</p>
+                <p className="truncate text-[11px] uppercase tracking-wider text-zinc-400">
                   {user?.role || 'admin'}
                 </p>
               </div>
@@ -823,7 +823,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                       ? '收起侧边栏'
                       : 'Collapse sidebar'
                 }
-                className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-slate-400 hover:bg-white/[0.1] hover:text-white transition-colors"
+                className="hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200/90 bg-white text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors"
               >
                 {sidebarCollapsed ? (
                   <ChevronRightIcon className="h-4 w-4" />
@@ -835,7 +835,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
             {!sidebarCollapsed && (
               <button
                 onClick={handleLogout}
-                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-300 transition-colors"
+                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-200/90 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 transition-colors"
               >
                 <ArrowRightOnRectangleIcon className="h-4 w-4" />
                 {t('action.signOut', locale === 'zh' ? '退出登录' : 'Sign out')}
@@ -849,7 +849,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
           {/* Ultra-slim Route Transition Progress Indicator */}
           {isNavigating && (
             <div className="pointer-events-none absolute inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-blue-100">
-              <div className="admin-progress-bar h-full w-1/2 bg-gradient-to-r from-blue-500 via-indigo-500 to-orange-500" />
+              <div className="admin-progress-bar h-full w-1/2 bg-zinc-900" />
             </div>
           )}
 
@@ -887,7 +887,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                     setIsCommandOpen(true);
                     setCommandQuery('');
                   }}
-                  className="group flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/90 px-2.5 py-1.5 text-xs text-slate-500 hover:border-blue-300 hover:bg-white hover:text-slate-800 transition-all sm:px-3"
+                  className="group flex items-center gap-2 rounded-xl border border-zinc-200/90 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-500 hover:border-zinc-300 hover:bg-white hover:text-zinc-900 transition-all sm:px-3"
                   title={locale === 'zh' ? '快速跳转 (Ctrl+K)' : 'Quick Jump (Ctrl+K)'}
                 >
                   <MagnifyingGlassIcon className="h-4 w-4 text-slate-400 group-hover:text-blue-600" />
@@ -904,7 +904,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
                   href="/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hidden xl:inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 transition-colors"
+                  className="hidden xl:inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/90 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 transition-colors"
                 >
                   <span>{locale === 'zh' ? '访问前台' : 'Storefront'}</span>
                   <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
@@ -1058,7 +1058,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
 
                 {/* User Chip + Quick Logout */}
                 <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white pl-1.5 pr-2 py-1">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-[11px] font-bold text-white">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-bold text-white">
                     {initials}
                   </div>
                   <div className="hidden md:block leading-tight pr-1">
@@ -1187,7 +1187,7 @@ function AdminShellInner({ children }: AdminLayoutProps) {
 }
 
 /**
- * Persistent shell mounted once in AdminProviders so sidebar, topbar,
+ * Persistent shell mounted once in Providers so sidebar, topbar,
  * notifications, command palette, and AI assistant stay alive across route switches.
  */
 export function AdminPersistentShell({ children }: AdminLayoutProps) {

@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
+import { cache, Suspense } from 'react';
 import Link from 'next/link';
 import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
@@ -199,9 +199,17 @@ function isOtherBucketSubcategory(category: { slug?: string; name?: string }): b
   return slug.endsWith('-other-parts') || slug === 'other-parts' || /\bother parts\b/.test(name);
 }
 
+const getCategoryByPathLiteCached = cache((path: string) =>
+  CategoryService.getCategoryByPathLite(path),
+);
+
+const getCategoriesLiteCached = cache(() =>
+  CategoryService.getCategoriesLite(),
+);
+
 async function resolveCategoryProductCount(categoryId: number): Promise<number> {
   try {
-    const tree = await CategoryService.getCategories();
+    const tree = await getCategoriesLiteCached();
     const matched = findCategoryNodeById(tree, categoryId);
     if (matched && typeof matched.product_count === 'number') {
       return matched.product_count;
@@ -233,7 +241,10 @@ export async function generateMetadata({ params, searchParams }: CategoryPathPag
     const hasQueryVariant = hasNonCanonicalCategoryQueryParams(resolvedSearchParams);
     const locale = await resolveRouteLocale(params);
     const path = (categoryPath || []).join('/');
-    const resolved = await CategoryService.getCategoryByPath(path);
+    const [resolved, commercePolicy] = await Promise.all([
+      getCategoryByPathLiteCached(path),
+      getCommercePolicyCached(),
+    ]);
     const hasRequestedTranslation = hasTranslationForLocale(resolved.category.translations, locale);
     const contentLocale = hasRequestedTranslation ? locale : 'en';
     const category = localizeCategoryContent(resolved.category, contentLocale);
@@ -247,11 +258,12 @@ export async function generateMetadata({ params, searchParams }: CategoryPathPag
     const canonical = localizedCanonical;
     const brandName = getCategoryBrandName(category, breadcrumb);
     const displayName = getCategoryDisplayName(category, brandName);
-    const commercePolicy = await getCommercePolicyCached();
     const metaDescription = getCategoryMetaDescription(displayName, category.description, brandName, commercePolicy);
     // The root layout appends "| Vibocnc"; buildCategoryTitle keeps room for it.
     const title = buildCategoryTitle(displayName, brandName, !category.parent_id);
-    const productCount = await resolveCategoryProductCount(resolved.category.id);
+    const productCount = typeof resolved.category.product_count === 'number'
+      ? resolved.category.product_count
+      : await resolveCategoryProductCount(resolved.category.id);
     const isIndexableCategory = isCategoryIndexable(resolved.category, productCount);
     const isIndexable = isIndexablePublicLocale(locale) && hasRequestedTranslation && isIndexableCategory && !hasQueryVariant;
     const ogImage = category.image_url
@@ -395,13 +407,15 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
   const searchParamsResolved = await searchParams;
   const path = (categoryPath || []).join('/');
 
-  let resolved: { category: any; breadcrumb: any[] } | null = null;
-  try {
-    resolved = await CategoryService.getCategoryByPath(path);
-  } catch (error) {
-    if (!isAxiosError(error) || error.response?.status !== 404) throw error;
-    resolved = null;
-  }
+  const [resolvedResult, rawTree, commercePolicy] = await Promise.all([
+    getCategoryByPathLiteCached(path).catch((error) => {
+      if (!isAxiosError(error) || error.response?.status !== 404) throw error;
+      return null;
+    }),
+    getCategoriesLiteCached(),
+    getCommercePolicyCached(),
+  ]);
+  let resolved: { category: any; breadcrumb: any[] } | null = resolvedResult;
 
   if (!resolved?.category) {
     const redirectPath = legacyCategoryRedirects[path];
@@ -422,7 +436,6 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
     breadcrumb: (resolved.breadcrumb || []).map((item: any) => localizeCategoryContent(item, categoryContentLocale)),
   };
 
-  const rawTree = await CategoryService.getCategories();
   const matchedTreeNode = findCategoryNodeById(rawTree, resolved.category.id);
   const localizedRawTree = rawTree.map((item) => localizeCategoryContent(item, locale));
   const { tree, totalRootCount } = buildCompactSidebarTree(localizedRawTree, resolved.category.id, {
@@ -433,9 +446,6 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
     .filter((n: number) => Number.isFinite(n) && n > 0);
   const baseUrl = getSiteUrl();
 
-  // The admin-editable shipping / warranty / returns promise drives both the
-  // visible copy and the structured data on this page.
-  const commercePolicy = await getCommercePolicyCached();
   const categoryBrandName = getCategoryBrandName(resolved.category, resolved.breadcrumb || []);
   const categoryDisplayName = getCategoryDisplayName(resolved.category, categoryBrandName);
 
@@ -443,7 +453,7 @@ export default async function CategoryPathPage({ params, searchParams }: Categor
   // not execute JavaScript still see the catalogue; the client takes over for
   // filtering and pagination using the same filters.
   const listingFilters = categoryFiltersFromParams(resolved.category.id, searchParamsResolved);
-  const listed = await ProductService.getProducts(listingFilters);
+  const listed = await ProductService.getProducts({ ...listingFilters, lite: '1' });
   const lastPage = Math.max(1, listed.total_pages);
   const rawPage = searchParamsResolved.page;
   if (listingFilters.page > lastPage || (rawPage !== undefined && String(rawPage) !== String(listingFilters.page))) {

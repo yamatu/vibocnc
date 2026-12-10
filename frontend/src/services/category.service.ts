@@ -110,6 +110,37 @@ export interface CategoryDeletionImpact {
 }
 
 export class CategoryService {
+  // Get lightweight category tree (public) - omits long SEO descriptions & timestamps (~75% smaller)
+  static async getCategoriesLite(): Promise<Category[]> {
+    try {
+      const response = await apiClient.get<APIResponse<Category[]>>(
+        '/public/categories?lite=1'
+      );
+      if (response.data.success && response.data.data) {
+        return response.data.data;
+      }
+      throw new Error(response.data.message || 'Failed to fetch categories');
+    } catch (error) {
+      return this.getCategories();
+    }
+  }
+
+  // Resolve category by nested path without duplicating deep child subtrees (~97% smaller)
+  static async getCategoryByPathLite(path: string): Promise<{ category: Category; breadcrumb: Category[] }> {
+    const safe = (path || '').replace(/^\/+|\/+$/g, '');
+    const encoded = safe
+      .split('/')
+      .map((p) => encodeURIComponent(p))
+      .join('/');
+    const response = await apiClient.get<APIResponse<{ category: Category; breadcrumb: Category[] }>>(
+      `/public/categories/path/${encoded}?lite=1`
+    );
+    if (response.data.success && response.data.data) {
+      return response.data.data;
+    }
+    throw new Error(response.data.message || 'Category not found');
+  }
+
   // Get categories (public) - hierarchical structure
   static async getCategories(): Promise<Category[]> {
     try {

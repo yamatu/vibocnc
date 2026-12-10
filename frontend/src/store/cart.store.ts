@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { hasProductPrice } from '@/lib/utils';
+import { trackAnalyticsEvent } from '@/lib/analytics-tracker';
 import type { Product, CartItem } from '@/types';
 
 /** Upper bound for a single cart line; protects against typos like 10000 in the qty field. */
@@ -82,6 +83,15 @@ export const useCartStore = create<CartState & CartActions>()(
         // Feedback is shown by the floating cart (bottom-right), not a toast.
         set({ lastAdded: { product, quantity: addQty, lineQuantity, at: Date.now() } });
         get().calculateTotal();
+        trackAnalyticsEvent('add_to_cart', {
+          props: {
+            slug: product.slug || product.sku || '',
+            sku: product.sku || '',
+            name: product.name || product.sku || '',
+            quantity: addQty,
+          },
+          value: (Number(product.price) || 0) * addQty,
+        });
       },
 
       removeItem: (productId) => {

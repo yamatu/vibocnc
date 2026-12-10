@@ -32,7 +32,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: vibocnc_redis
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redis_data:/data
     # Expose only to host if you really need it (default: internal only)

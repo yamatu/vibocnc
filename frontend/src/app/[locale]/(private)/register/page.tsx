@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -90,9 +90,16 @@ export default function RegisterPage() {
   const router = useRouter();
   const { register: registerUser, isLoading, isAuthenticated } = useCustomer();
 
-  const [emailCfg, setEmailCfg] = useState<{ enabled: boolean; verification_enabled: boolean; code_resend_seconds: number } | null>(null);
+  const [emailCfg, setEmailCfg] = useState<{ enabled: boolean; verification_enabled: boolean; code_resend_seconds: number; code_expiry_minutes: number }>({
+    enabled: true,
+    verification_enabled: true,
+    code_resend_seconds: 60,
+    code_expiry_minutes: 10,
+  });
   const [sendingCode, setSendingCode] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [codeSentTo, setCodeSentTo] = useState('');
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
@@ -117,9 +124,10 @@ export default function RegisterPage() {
           enabled: cfg.enabled,
           verification_enabled: cfg.verification_enabled,
           code_resend_seconds: cfg.code_resend_seconds || 60,
+          code_expiry_minutes: cfg.code_expiry_minutes || 10,
         });
       } catch {
-        setEmailCfg({ enabled: false, verification_enabled: false, code_resend_seconds: 60 });
+        // Keep verification UI visible on transient config fetch errors
       }
     })();
   }, []);
@@ -141,13 +149,22 @@ export default function RegisterPage() {
       const { confirmPassword, ...registerData } = data;
       void confirmPassword;
 
-      if (verificationRequired && !String((registerData as any).email_code || '').trim()) {
-        toast.error('Email verification code is required');
-        return;
+      const cleanEmail = String(registerData.email || '').trim().toLowerCase();
+      const cleanCode = String((registerData as any).email_code || '').replace(/\D/g, '').trim();
+      if (verificationRequired) {
+        if (!cleanCode || cleanCode.length !== 6) {
+          toast.error('Please enter the 6-digit verification code sent to your email');
+          codeInputRef.current?.focus();
+          return;
+        }
+        if (codeSentTo && codeSentTo !== cleanEmail) {
+          toast.error('Email changed — please send a new verification code to this email');
+          return;
+        }
       }
 
-      await registerUser(registerData);
-      toast.success('Registration successful! Welcome!');
+      await registerUser({ ...registerData, email: cleanEmail, email_code: cleanCode });
+      toast.success('Email verified! Registration successful.');
       router.push('/account');
     } catch (error: any) {
       toast.error(error.message || 'Registration failed');
@@ -155,9 +172,9 @@ export default function RegisterPage() {
   };
 
   const sendCode = async () => {
-    const email = String(emailValue || '').trim();
-    if (!email) {
-      toast.error('Please enter your email first');
+    const email = String(emailValue || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Please enter a valid email address first');
       return;
     }
     if (!emailCfg?.enabled || !emailCfg.verification_enabled) {
@@ -168,10 +185,12 @@ export default function RegisterPage() {
     setSendingCode(true);
     try {
       await EmailService.sendCode({ email, purpose: 'register' });
-      toast.success('Verification code sent');
+      setCodeSentTo(email);
       setCooldown(emailCfg.code_resend_seconds || 60);
+      toast.success(`Verification code sent to ${email}`);
+      requestAnimationFrame(() => codeInputRef.current?.focus());
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to send code');
+      toast.error(e?.message || 'Failed to send verification code');
     } finally {
       setSendingCode(false);
     }
@@ -297,37 +316,61 @@ export default function RegisterPage() {
                   </Field>
 
                   {verificationRequired && (
-                    <div className="sm:col-span-2">
-                      <label htmlFor="email_code" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                        Email verification code<span className="ml-0.5 text-orange-600">*</span>
-                      </label>
-                      <div className="flex gap-3">
+                    <div className="sm:col-span-2 rounded-xl border border-slate-200/90 bg-slate-50/70 p-4">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label htmlFor="email_code" className="block text-sm font-semibold text-slate-800">
+                          Email verification code<span className="ml-0.5 text-orange-600">*</span>
+                        </label>
+                        <span className="text-[11px] font-medium text-slate-500">
+                          6-digit OTP · Valid {emailCfg.code_expiry_minutes || 10} min
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:gap-3">
                         <div className="relative min-w-0 flex-1">
                           <KeyIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                          <input
-                            id="email_code"
-                            {...register('email_code')}
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={6}
-                            aria-describedby="email_code-hint"
-                            className={`${inputClass} tracking-[0.3em]`}
-                            placeholder="123456"
-                          />
+                          {(() => {
+                            const reg = register('email_code');
+                            return (
+                              <input
+                                id="email_code"
+                                {...reg}
+                                ref={(el) => {
+                                  reg.ref(el);
+                                  codeInputRef.current = el;
+                                }}
+                                onChange={(e) => {
+                                  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+                                  reg.onChange(e);
+                                }}
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={6}
+                                aria-describedby="email_code-hint"
+                                className={`${inputClass} bg-white font-mono text-base font-semibold tracking-[0.35em]`}
+                                placeholder="000000"
+                              />
+                            );
+                          })()}
                         </div>
                         <button
                           type="button"
                           onClick={sendCode}
                           disabled={sendingCode || cooldown > 0}
-                          className="site-secondary-action h-11 w-36 shrink-0 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                          className="site-primary-action h-11 shrink-0 justify-center px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60 sm:w-40"
                         >
-                          {cooldown > 0 ? `Resend in ${cooldown}s` : sendingCode ? 'Sending...' : 'Send code'}
+                          {cooldown > 0 ? `Resend (${cooldown}s)` : sendingCode ? 'Sending...' : codeSentTo ? 'Resend code' : 'Send code'}
                         </button>
                       </div>
-                      <p id="email_code-hint" className="mt-1.5 text-xs text-slate-500">
-                        Enter your email above, then click &ldquo;Send code&rdquo;. We will email you a 6-digit code.
-                      </p>
+                      {codeSentTo && codeSentTo === String(emailValue || '').trim().toLowerCase() ? (
+                        <p id="email_code-hint" className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                          Verification code sent to <strong>{codeSentTo}</strong>. Please check your inbox (or spam folder) and enter the 6-digit code.
+                        </p>
+                      ) : (
+                        <p id="email_code-hint" className="mt-2 text-xs text-slate-500">
+                          Enter your email above and click &ldquo;Send code&rdquo; — we&apos;ll email a 6-digit verification code automatically.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

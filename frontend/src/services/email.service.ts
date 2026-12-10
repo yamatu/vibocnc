@@ -121,6 +121,69 @@ export interface ResendWebhook {
 
 export type ResendWebhooksResponse = { data?: ResendWebhook[]; webhooks?: ResendWebhook[] } | ResendWebhook[];
 
+
+export interface MarketingAudienceStats {
+  segments: {
+    all_contacts_and_customers: number;
+    customers_all: number;
+    customers_ordered: number;
+    customers_no_order: number;
+    leads_contacts: number;
+  };
+  unsubscribed_count: number;
+  customers: Array<{ id: number; email: string; full_name: string; company: string }>;
+}
+
+export interface EmailCampaign {
+  id: number;
+  name: string;
+  subject: string;
+  preheader: string;
+  html_content: string;
+  text_content: string;
+  audience_type: string;
+  audience_filter_json: string;
+  status: 'draft' | 'sending' | 'paused' | 'completed' | 'cancelled' | 'failed';
+  total_recipients: number;
+  sent_count: number;
+  failed_count: number;
+  skipped_count: number;
+  open_count: number;
+  unique_open_count: number;
+  unsubscribe_count: number;
+  rate_per_minute: number;
+  created_by: string;
+  started_at?: string;
+  completed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailCampaignRecipient {
+  id: number;
+  campaign_id: number;
+  tracking_uid: string;
+  email: string;
+  full_name: string;
+  company: string;
+  source: string;
+  status: 'pending' | 'sent' | 'failed' | 'skipped' | 'unsubscribed';
+  error_message: string;
+  sent_at?: string;
+  opened_at?: string;
+  open_count: number;
+  created_at: string;
+}
+
+export interface EmailUnsubscribe {
+  id: number;
+  email: string;
+  reason: string;
+  source: string;
+  campaign_id?: number;
+  created_at: string;
+}
+
 export class EmailService {
   static async getPublicConfig(): Promise<EmailPublicConfig> {
     const res = await apiClient.get<APIResponse<EmailPublicConfig>>('/public/email/config');
@@ -234,4 +297,81 @@ export class EmailService {
     if (res.data.success) return res.data.data || {};
     throw new Error(res.data.message || res.data.error || 'Failed to send broadcast');
   }
+
+  static async getMarketingAudienceStats(): Promise<MarketingAudienceStats> {
+    const res = await apiClient.get<APIResponse<MarketingAudienceStats>>('/admin/email/marketing/audience-stats');
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || 'Failed to load audience stats');
+  }
+
+  static async listMarketingCampaigns(): Promise<EmailCampaign[]> {
+    const res = await apiClient.get<APIResponse<EmailCampaign[]>>('/admin/email/marketing/campaigns');
+    if (res.data.success) return res.data.data || [];
+    throw new Error(res.data.message || 'Failed to load campaigns');
+  }
+
+  static async createMarketingCampaign(payload: {
+    name?: string;
+    subject: string;
+    preheader?: string;
+    html_content: string;
+    text_content?: string;
+    audience_type?: string;
+    customer_ids?: number[];
+    custom_emails?: string[];
+    rate_per_minute?: number;
+    send_now?: boolean;
+    test_to?: string;
+  }): Promise<EmailCampaign & { test_sent?: boolean; to?: string }> {
+    const res = await apiClient.post<APIResponse<EmailCampaign & { test_sent?: boolean; to?: string }>>('/admin/email/marketing/campaigns', payload);
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || res.data.error || 'Failed to save campaign');
+  }
+
+  static async getMarketingCampaignDetail(id: number, status?: string): Promise<{ campaign: EmailCampaign; recipients: EmailCampaignRecipient[] }> {
+    const res = await apiClient.get<APIResponse<{ campaign: EmailCampaign; recipients: EmailCampaignRecipient[] }>>(`/admin/email/marketing/campaigns/${id}`, {
+      params: status ? { status } : undefined,
+    });
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || 'Failed to load campaign detail');
+  }
+
+  static async sendMarketingCampaign(id: number): Promise<EmailCampaign> {
+    const res = await apiClient.post<APIResponse<EmailCampaign>>(`/admin/email/marketing/campaigns/${id}/send`);
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || 'Failed to start campaign');
+  }
+
+  static async pauseMarketingCampaign(id: number): Promise<void> {
+    const res = await apiClient.post<APIResponse<void>>(`/admin/email/marketing/campaigns/${id}/pause`);
+    if (!res.data.success) throw new Error(res.data.message || 'Failed to pause campaign');
+  }
+
+  static async cancelMarketingCampaign(id: number): Promise<void> {
+    const res = await apiClient.post<APIResponse<void>>(`/admin/email/marketing/campaigns/${id}/cancel`);
+    if (!res.data.success) throw new Error(res.data.message || 'Failed to cancel campaign');
+  }
+
+  static async deleteMarketingCampaign(id: number): Promise<void> {
+    const res = await apiClient.delete<APIResponse<void>>(`/admin/email/marketing/campaigns/${id}`);
+    if (!res.data.success) throw new Error(res.data.message || 'Failed to delete campaign');
+  }
+
+  static async listUnsubscribes(): Promise<EmailUnsubscribe[]> {
+    const res = await apiClient.get<APIResponse<EmailUnsubscribe[]>>('/admin/email/marketing/unsubscribes');
+    if (res.data.success) return res.data.data || [];
+    throw new Error(res.data.message || 'Failed to load unsubscribes');
+  }
+
+  static async addUnsubscribe(payload: { email: string; reason?: string }): Promise<EmailUnsubscribe> {
+    const res = await apiClient.post<APIResponse<EmailUnsubscribe>>('/admin/email/marketing/unsubscribes', payload);
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || 'Failed to add suppression');
+  }
+
+  static async deleteUnsubscribe(id: number): Promise<void> {
+    const res = await apiClient.delete<APIResponse<void>>(`/admin/email/marketing/unsubscribes/${id}`);
+    if (!res.data.success) throw new Error(res.data.message || 'Failed to remove suppression');
+  }
+
 }

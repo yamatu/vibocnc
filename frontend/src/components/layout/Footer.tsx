@@ -321,6 +321,16 @@ export function Footer({ initialSocialSettings }: { initialSocialSettings?: Soci
           </div>
         </div>
       </div>
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+      <a
+        href="/internal-catalog-check"
+        rel="nofollow"
+        tabIndex={-1}
+        aria-hidden="true"
+        style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: 0, pointerEvents: 'none' }}
+      >
+        catalog-check
+      </a>
     </footer>
   );
 }

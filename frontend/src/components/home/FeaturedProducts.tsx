@@ -53,7 +53,7 @@ export function FeaturedProducts({
   // If no featured available, fallback to latest active products
   const { data: latestResp, isFetching: latestFetching } = useQuery({
     queryKey: queryKeys.products.list({ page_size: 6, is_active: 'true' }),
-    queryFn: () => ProductService.getProducts({ page_size: 6, is_active: 'true' }),
+    queryFn: () => ProductService.getProducts({ page_size: 6, is_active: 'true', lite: '1' }),
     enabled:
       Boolean(featuredError) || (featuredFetched && Array.isArray(featured) && featured.length === 0),
     staleTime: 5 * 60 * 1000,

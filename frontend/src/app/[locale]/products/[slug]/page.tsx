@@ -250,8 +250,11 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   // Backend errors propagate so ISR keeps serving the last good page instead
   // of caching a 404.
-  let initialProduct: Product | null =
-    (sku ? await getProductBySkuCached(sku) : null) || await searchFirstProduct(slug);
+  const [skuProduct, commercePolicy] = await Promise.all([
+    sku ? getProductBySkuCached(sku) : Promise.resolve(null),
+    getCommercePolicyCached(),
+  ]);
+  let initialProduct: Product | null = skuProduct || await searchFirstProduct(slug);
 
   if (!initialProduct) {
     notFound();
@@ -259,10 +262,6 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   const hasRequestedTranslation = hasTranslationForLocale(initialProduct.translations, locale);
   initialProduct = withoutGeneratedContent(localizeProductContent(initialProduct, locale));
-
-  // The shipping / warranty / returns promise shown on the page and published in
-  // structured data is admin-editable, not hard-coded.
-  const commercePolicy = await getCommercePolicyCached();
 
   // Canonical redirect to the normalized product slug shared with sitemap and links.
   const canonicalId = getCanonicalProductSlug(initialProduct, sku || '');
@@ -340,7 +339,7 @@ async function loadProductPageContext(product: Product, locale: PublicLocale) {
   if (!categoryId) return {};
   const [trail, related] = await Promise.all([
     CategoryService.getCategoryTrail(categoryId).catch(() => undefined),
-    ProductService.getProducts({ category_id: String(categoryId), page_size: 4 }).catch(() => undefined),
+    ProductService.getProducts({ category_id: String(categoryId), page_size: 4, lite: '1' }).catch(() => undefined),
   ]);
   return {
     category: trail ? compactCategory(trail.category, locale) : undefined,

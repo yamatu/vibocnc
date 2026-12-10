@@ -34,7 +34,7 @@ async function fetchPublicData<T>(path: string, tags: string[]): Promise<T | nul
 
 export async function getHomepageFeaturedProducts(): Promise<Product[]> {
   const page = await fetchPublicData<ProductPage>(
-    'products?is_featured=true&page_size=6',
+    'products?is_featured=true&page_size=6&lite=1',
     ['all-products', 'homepage-products'],
   );
   return Array.isArray(page?.data) ? page.data : [];
@@ -42,7 +42,7 @@ export async function getHomepageFeaturedProducts(): Promise<Product[]> {
 
 export async function getHomepageFeaturedArticles(): Promise<Article[]> {
   const page = await fetchPublicData<ArticlePage>(
-    'news?page=1&page_size=3&content_type=blog&is_featured=true',
+    'news?page=1&page_size=3&content_type=blog&is_featured=true&lite=1',
     ['homepage-articles', 'all-news'],
   );
   return Array.isArray(page?.data) ? page.data : [];

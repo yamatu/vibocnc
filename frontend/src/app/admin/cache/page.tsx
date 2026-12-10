@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import AdminLayout from '@/components/admin/AdminLayout';
+import BotShieldPanel from '@/components/admin/BotShieldPanel';
 import { CacheService, HotlinkService } from '@/services';
 import type { CloudflareCacheSettingResponse } from '@/services/cache.service';
 import type { HotlinkProtectionSettingResponse } from '@/services/hotlink.service';
@@ -198,6 +199,9 @@ export default function AdminCachePage() {
             <div className={`px-3 py-1 rounded-full text-sm font-medium ${statusPill.cls}`}>{statusPill.text}</div>
           )}
         </div>
+
+        {/* Pure-Code Anti-Crawler Shield */}
+        <BotShieldPanel />
 
         {/* Settings */}
         <div className="bg-white rounded-lg shadow p-6 space-y-4">

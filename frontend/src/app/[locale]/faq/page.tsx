@@ -49,7 +49,7 @@ export default async function FAQPage({ params }: { params: LocaleRouteParams })
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(combinedSchema)
+          __html: JSON.stringify(combinedSchema).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
         }}
       />
       <PublicLayout>

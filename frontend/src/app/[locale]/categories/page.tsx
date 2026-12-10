@@ -69,7 +69,7 @@ export default async function CategoriesPage({ params }: { params: LocaleRoutePa
 
   let categories: CategoryNavigationNode[] = [];
   try {
-    const activeRoots = (await CategoryService.getCategories())
+    const activeRoots = (await CategoryService.getCategoriesLite())
       .filter((category) => !isInternalCategory(category) && Number(category.product_count || 0) > 0)
       .map((category) => localizeCategoryContent(category, locale))
       .sort(compareCategoriesByPopularity);
@@ -123,8 +123,8 @@ export default async function CategoriesPage({ params }: { params: LocaleRoutePa
 
   return (
     <PublicLayout>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbData) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbData).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') }} />
       <div className="site-page-shell min-h-screen">
         <section className="site-page-hero py-14 sm:py-20">
           <div className="site-hero-inner mx-auto max-w-5xl px-4 text-center sm:px-6 lg:px-8">
