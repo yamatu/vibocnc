@@ -46,10 +46,11 @@ type AnalyticsSession struct {
 	Channel      string    `gorm:"size:32" json:"channel"`
 	ReferrerHost string    `gorm:"size:255" json:"referrer_host"`
 	Referrer     string    `gorm:"size:1000" json:"referrer"`
-	UTMSource    string    `gorm:"size:150" json:"utm_source"`
-	UTMMedium    string    `gorm:"size:150" json:"utm_medium"`
-	UTMCampaign  string    `gorm:"size:150" json:"utm_campaign"`
-	Device       string    `gorm:"size:16" json:"device"`
+	UTMSource     string    `gorm:"size:150" json:"utm_source"`
+	UTMMedium     string    `gorm:"size:150" json:"utm_medium"`
+	UTMCampaign   string    `gorm:"size:150" json:"utm_campaign"`
+	SearchKeyword string    `gorm:"size:200;not null;default:''" json:"search_keyword"`
+	Device        string    `gorm:"size:16" json:"device"`
 	Browser      string    `gorm:"size:50" json:"browser"`
 	OS           string    `gorm:"size:50" json:"os"`
 	ScreenWidth  int       `gorm:"default:0" json:"screen_width"`

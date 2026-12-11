@@ -55,6 +55,7 @@ import {
 import BreakdownCard from '@/components/admin/analytics/BreakdownCard';
 import FunnelAndProducts from '@/components/admin/analytics/FunnelAndProducts';
 import TrafficHeatmapCard from '@/components/admin/analytics/TrafficHeatmapCard';
+import InboundKeywordsCard from '@/components/admin/analytics/InboundKeywordsCard';
 import EventsAndSearchCard from '@/components/admin/analytics/EventsAndSearchCard';
 import RealtimePanel from '@/components/admin/analytics/RealtimePanel';
 import SessionLogPanel from '@/components/admin/analytics/SessionLogPanel';
@@ -908,6 +909,13 @@ export default function AnalyticsPage() {
                 showPageMetrics
               />
             </div>
+
+            {/* Inbound Human Search Keyword Intelligence */}
+            <InboundKeywordsCard
+              query={baseQuery}
+              onFilterEntry={(path) => toggleFilter('entry', path)}
+              zh={zh}
+            />
 
             {/* Geography Map + Countries/Regions/Cities */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

@@ -33,8 +33,8 @@ function currentTargetIdentity() {
   const host = typeof window === 'undefined' ? '' : window.location.hostname.toLowerCase();
   const vcocnc = /vcocnc|vco/i.test(configured) || host.includes('vcocnc');
   return vcocnc
-    ? { name: 'Vcocnc', domain: 'vcocncspare.com', email: 'sales@vcocncspare.com' }
-    : { name: configured || 'Vibocnc', domain: 'vibocnc.com', email: 'flora@vibocnc.com' };
+    ? { name: 'Vcocnc', domain: 'vcocncspare.com', email: 'janice@vcocncspare.com' }
+    : { name: configured || 'Vibocnc', domain: 'vibocnc.com', email: 'sales@vibocnc.com' };
 }
 
 function defaultReplacements(preview: ProductCatalogPreview) {
@@ -42,14 +42,14 @@ function defaultReplacements(preview: ProductCatalogPreview) {
   const target = currentTargetIdentity();
   if (target.name === 'Vcocnc' && source.includes('vibocnc')) {
     return [
-      { from: 'flora@vibocnc.com', to: target.email },
+      { from: 'sales@vibocnc.com', to: target.email },
       { from: 'vibocnc.com', to: target.domain },
       { from: 'Vibocnc', to: target.name },
     ];
   }
   if (target.name === 'Vibocnc' && (source.includes('vcocnc') || source.includes('vcocncspare'))) {
     return [
-      { from: 'sales@vcocncspare.com', to: target.email },
+      { from: 'janice@vcocncspare.com', to: target.email },
       { from: 'vcocncspare.com', to: target.domain },
       { from: 'Vcocnc', to: target.name },
     ];
@@ -70,6 +70,27 @@ export default function ProductCatalogTransferPanel() {
   const [overwriteLocalFiles, setOverwriteLocalFiles] = useState(false);
   const [brandMap, setBrandMap] = useState<Record<string, string>>({});
   const [replacements, setReplacements] = useState<Array<{ from: string; to: string }>>([{ from: '', to: '' }]);
+
+  // Auto-restore active/paused/recent import job when page loads or refreshes
+  useEffect(() => {
+    let cancelled = false;
+    BackupService.getLatestProductCatalogImport()
+      .then((latest) => {
+        if (cancelled || !latest?.job) return;
+        setJob(latest.job);
+        if (latest.preview) {
+          setPreview(latest.preview);
+          setBrandMap(Object.fromEntries(latest.preview.source_brands.map((brand) => [brand, brand])));
+          setReplacements(defaultReplacements(latest.preview));
+        }
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const active = job && ['queued', 'running'].includes(job.status);
   const progress = useMemo(() => {
@@ -98,7 +119,11 @@ export default function ProductCatalogTransferPanel() {
     setBusy('export');
     try {
       await BackupService.downloadProductCatalog();
-      toast.success(zh ? '产品库备份已下载' : 'Product catalog backup downloaded');
+      toast.success(
+        zh
+          ? '产品库流式导出已启动，请在浏览器下载栏查看实时进度'
+          : 'Streaming product catalog download started — check your browser downloads bar'
+      );
     } catch (error: unknown) {
       toast.error(errorMessage(error, zh ? '产品库导出失败' : 'Catalog export failed'));
     } finally {
@@ -127,7 +152,7 @@ export default function ProductCatalogTransferPanel() {
         setJob(next);
         toast.success(zh ? '产品和分类已进入后台同步' : 'Products and categories queued for background sync');
       } else {
-        toast.success(zh ? '文件校验完成，请确认映射后开始导入' : 'Archive validated; review mappings before importing');
+        toast.success(zh ? '文件流式校验完成，请确认映射后开始导入' : 'Archive validated; review mappings before importing');
       }
     } catch (error: unknown) {
       toast.error(errorMessage(error, zh ? '产品库上传失败' : 'Catalog upload failed'));
@@ -148,7 +173,7 @@ export default function ProductCatalogTransferPanel() {
         text_replacements: replacements.filter(item => item.from.trim()),
       });
       setJob(next);
-      toast.success(zh ? '后台导入任务已启动，关闭网页也会继续执行' : 'Background import started and will continue after you leave this page');
+      toast.success(zh ? '后台批量导入任务已启动，刷新或关闭网页均会继续执行' : 'Background import started and will continue after you leave this page');
     } catch (error: unknown) {
       toast.error(errorMessage(error, zh ? '启动导入失败' : 'Failed to start import'));
     } finally {
@@ -178,14 +203,16 @@ export default function ProductCatalogTransferPanel() {
       <div>
         <h2 className="text-lg font-semibold text-gray-900">{zh ? '产品库备份与迁移' : 'Product Library Backup & Transfer'}</h2>
         <p className="mt-1 text-sm text-gray-500">
-          {zh ? '按 SKU 导出/导入产品、分类、描述、SEO、属性、翻译、购买链接和被引用的本地图片。大文件使用断点分片上传，导入在后台持续执行。' : 'Transfer products and referenced local images by SKU with resumable uploads and background processing.'}
+          {zh
+            ? '按 SKU 流式导出/导入产品、分类、描述、SEO、属性、翻译、购买链接和被引用的本地图片（流式防 OOM + 50 条/事务高速批导入，支持断点续传与后台续跑）。'
+            : 'Stream-transfer products and referenced local images by SKU (constant low RAM, 50-item batch transactions, resumable background sync).'}
         </p>
       </div>
 
       <div className="flex flex-wrap gap-3">
         <button type="button" onClick={handleExport} disabled={busy !== null} className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">
           <ArrowDownTrayIcon className="mr-2 h-4 w-4" />
-          {busy === 'export' ? (zh ? '正在生成…' : 'Generating…') : (zh ? '导出产品库 ZIP' : 'Export Product Catalog ZIP')}
+          {busy === 'export' ? (zh ? '正在准备下载…' : 'Preparing…') : (zh ? '流式导出产品库 ZIP' : 'Export Product Catalog ZIP')}
         </button>
       </div>
 
@@ -195,28 +222,31 @@ export default function ProductCatalogTransferPanel() {
           <input type="file" accept=".zip,application/zip" onChange={event => setFile(event.target.files?.[0] || null)} className="block w-full text-sm text-gray-700" />
           <div className="truncate text-sm text-gray-500 sm:w-[320px]">{file ? `${file.name} (${formatBytes(file.size)})` : (zh ? '未选择文件' : 'No file selected')}</div>
         </div>
-        <button type="button" onClick={() => handleUpload(false)} disabled={!file || busy !== null || Boolean(active)} className="inline-flex items-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
-          <ArrowUpTrayIcon className="mr-2 h-4 w-4" />
-          {busy === 'upload' ? (zh ? `上传并校验 ${uploadPercent}%` : `Uploading ${uploadPercent}%`) : (zh ? '分片上传并预览' : 'Upload in Chunks & Preview')}
-        </button>
-        <button type="button" onClick={() => handleUpload(true)} disabled={!file || busy !== null || Boolean(active)} className="inline-flex items-center rounded-md border border-emerald-600 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">
-          {zh ? '上传并直接同步' : 'Upload & Sync Directly'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => handleUpload(false)} disabled={!file || busy !== null || Boolean(active)} className="inline-flex items-center rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60">
+            <ArrowUpTrayIcon className="mr-2 h-4 w-4" />
+            {busy === 'upload' ? (zh ? `上传并校验 ${uploadPercent}%` : `Uploading ${uploadPercent}%`) : (zh ? '分片上传并预览' : 'Upload in Chunks & Preview')}
+          </button>
+          <button type="button" onClick={() => handleUpload(true)} disabled={!file || busy !== null || Boolean(active)} className="inline-flex items-center rounded-md border border-emerald-600 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">
+            {zh ? '上传并直接同步' : 'Upload & Sync Directly'}
+          </button>
+        </div>
       </div>
 
       {(job || busy === 'upload') && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3 text-sm">
             <span className="font-medium text-gray-900">{job?.message || (zh ? '正在上传产品库' : 'Uploading product catalog')}</span>
-            <span className="text-gray-600">{progress}%</span>
+            <span className="text-gray-600 tabular-nums">{progress}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-gray-200"><div className="h-full bg-blue-600 transition-all" style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} /></div>
           {job && (
-            <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-4">
-              <div>{zh ? '已处理' : 'Processed'}: {job.processed_products}/{job.total_products}</div>
-              <div>{zh ? '新建' : 'Created'}: {job.created_products}</div>
-              <div>{zh ? '更新' : 'Updated'}: {job.updated_products}</div>
-              <div>{zh ? '失败' : 'Failed'}: {job.failed_products}</div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 sm:grid-cols-5">
+              <div>{zh ? '已处理' : 'Processed'}: {job.processed_products.toLocaleString()}/{job.total_products.toLocaleString()}</div>
+              <div>{zh ? '新建' : 'Created'}: {job.created_products.toLocaleString()}</div>
+              <div>{zh ? '更新' : 'Updated'}: {job.updated_products.toLocaleString()}</div>
+              <div>{zh ? '跳过' : 'Skipped'}: {job.skipped_products.toLocaleString()}</div>
+              <div>{zh ? '失败' : 'Failed'}: {job.failed_products.toLocaleString()}</div>
             </div>
           )}
           {job?.error && <div className="text-sm text-red-700">{job.error}</div>}
@@ -234,10 +264,10 @@ export default function ProductCatalogTransferPanel() {
         <div className="space-y-5 rounded-lg border border-blue-200 bg-blue-50/40 p-4">
           <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
             <div><span className="block text-gray-500">{zh ? '来源站点' : 'Source'}</span><b>{preview.manifest.source_site || '-'}</b></div>
-            <div><span className="block text-gray-500">{zh ? '产品总数' : 'Products'}</span><b>{preview.manifest.product_count}</b></div>
-            <div><span className="block text-gray-500">{zh ? '新增' : 'New'}</span><b>{preview.new_products}</b></div>
-            <div><span className="block text-gray-500">{zh ? '已存在' : 'Existing'}</span><b>{preview.existing_products}</b></div>
-            <div><span className="block text-gray-500">{zh ? '缺少分类' : 'Missing categories'}</span><b>{preview.missing_categories}</b></div>
+            <div><span className="block text-gray-500">{zh ? '产品总数' : 'Products'}</span><b>{preview.manifest.product_count.toLocaleString()}</b></div>
+            <div><span className="block text-gray-500">{zh ? '新增' : 'New'}</span><b>{preview.new_products.toLocaleString()}</b></div>
+            <div><span className="block text-gray-500">{zh ? '已存在' : 'Existing'}</span><b>{preview.existing_products.toLocaleString()}</b></div>
+            <div><span className="block text-gray-500">{zh ? '缺少分类' : 'Missing categories'}</span><b>{preview.missing_categories.toLocaleString()}</b></div>
           </div>
 
           {preview.warnings.length > 0 && <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{preview.warnings.map(warning => <div key={warning}>• {warning}</div>)}</div>}

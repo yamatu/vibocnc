@@ -22,6 +22,7 @@ import {
   formatNumber,
   formatRelativeTime,
 } from './AnalyticsUtils';
+import { keywordBasisMeta } from './InboundKeywordsCard';
 
 interface RealtimePanelProps {
   data?: V2RealtimeResponse;
@@ -281,17 +282,32 @@ export default function RealtimePanel({
                           {s.exit_path || '/'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${channelBadgeClass(
-                            s.channel
-                          )}`}
-                        >
-                          {s.channel || 'Direct'}
-                        </span>
-                        {s.referrer_host && (
-                          <span className="ml-1.5 text-[11px] text-slate-400">{s.referrer_host}</span>
-                        )}
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${channelBadgeClass(
+                              s.channel
+                            )}`}
+                          >
+                            {s.channel || 'Direct'}
+                          </span>
+                          {s.referrer_host && (
+                            <span className="text-[11px] text-slate-400">{s.referrer_host}</span>
+                          )}
+                        </div>
+                        {s.inferred_keyword && (() => {
+                          const km = keywordBasisMeta(s.keyword_basis, zh);
+                          return (
+                            <div className="mt-1 flex items-center gap-1 max-w-[200px]" title={`${km.label}: ${s.inferred_keyword}`}>
+                              <span className={`shrink-0 rounded border px-1 text-[9px] font-bold leading-4 ${km.className}`}>
+                                {km.shortLabel}
+                              </span>
+                              <span className="truncate text-[11px] font-semibold text-slate-700">
+                                {s.inferred_keyword}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
                         <span className="capitalize font-medium">{s.device || 'desktop'}</span>

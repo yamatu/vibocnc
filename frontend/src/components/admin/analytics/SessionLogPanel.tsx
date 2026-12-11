@@ -25,6 +25,7 @@ import {
   formatNumber,
   formatRelativeTime,
 } from './AnalyticsUtils';
+import { keywordBasisMeta } from './InboundKeywordsCard';
 
 type SessionQuickFilter = '' | 'live' | 'engaged' | 'add_to_cart' | 'begin_checkout' | 'purchase' | 'customer';
 
@@ -222,7 +223,7 @@ export default function SessionLogPanel({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={zh ? '搜索 IP / 城市 / 页面 / 来源 / 邮箱…' : 'Search IP, city, path, referrer, email…'}
+                placeholder={zh ? '搜索 IP / 关键词 / 城市 / 页面 / 来源 / 邮箱…' : 'Search IP, keyword, city, path, referrer, email…'}
                 className="w-64 sm:w-72 rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>
@@ -347,10 +348,26 @@ export default function SessionLogPanel({
                       {row.channel || 'Direct'}
                     </span>
                     {(row.referrer_host || row.utm_source) && (
-                      <div className="mt-0.5 text-[11px] text-slate-400 truncate max-w-[140px]" title={row.referrer_host || row.utm_source}>
+                      <div className="mt-0.5 text-[11px] text-slate-400 truncate max-w-[160px]" title={row.referrer_host || row.utm_source}>
                         {row.referrer_host || row.utm_source}
                       </div>
                     )}
+                    {row.inferred_keyword && (() => {
+                      const km = keywordBasisMeta(row.keyword_basis, zh);
+                      return (
+                        <div
+                          className="mt-1 flex items-center gap-1 max-w-[200px]"
+                          title={`${km.label}: ${row.inferred_keyword}${row.keyword_detail ? ` (${row.keyword_detail})` : ''} — ${km.hint}`}
+                        >
+                          <span className={`shrink-0 rounded border px-1 py-0 text-[9px] font-bold leading-4 ${km.className}`}>
+                            {km.shortLabel}
+                          </span>
+                          <span className="truncate text-[11px] font-semibold text-slate-700">
+                            {row.inferred_keyword}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   <td className="py-3 px-3 max-w-[240px]">

@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,9 +37,17 @@ func productCatalogJobResponse(job models.ProductCatalogImportJob) gin.H {
 	return gin.H{"job": job, "progress": progress}
 }
 
-// DownloadProductCatalog exports products, category paths, supported product
-// relations, and only the local upload files referenced by those products.
+// DownloadProductCatalog streams products, category paths, supported product
+// relations, and referenced local uploads directly into a ZIP response (0 temp disk, instant TTFB).
 func (bc *BackupController) DownloadProductCatalog(c *gin.Context) {
+	select {
+	case catalogExportSem <- struct{}{}:
+		defer func() { <-catalogExportSem }()
+	default:
+		c.JSON(http.StatusConflict, models.APIResponse{Success: false, Message: "Another product catalog export is already running; please wait for it to finish"})
+		return
+	}
+
 	siteName := strings.TrimSpace(os.Getenv("SITE_NAME"))
 	if siteName == "" {
 		siteName = "Vibocnc"
@@ -47,10 +56,13 @@ func (bc *BackupController) DownloadProductCatalog(c *gin.Context) {
 	if siteURL == "" {
 		siteURL = "https://vibocnc.com"
 	}
-	filename := fmt.Sprintf("product-catalog-%s.zip", time.Now().Format("20060102-150405"))
+	filename := fmt.Sprintf("%s-product-catalog-%s.zip", backupSiteSlug(), time.Now().UTC().Format("20060102-150405"))
 	c.Header("Content-Type", "application/zip")
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.Header("Cache-Control", "no-store")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
 	if _, err := services.WriteProductCatalogArchive(config.GetDB(), c.Writer, siteName, siteURL); err != nil {
 		// Headers may already be committed once ZIP streaming starts. Abort the
 		// connection so a partial archive is never mistaken for a valid export.
@@ -71,6 +83,33 @@ func (bc *BackupController) CreateProductCatalogImportJob(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, models.APIResponse{Success: true, Message: "Product catalog upload ready", Data: productCatalogJobResponse(job)})
+}
+
+func (bc *BackupController) GetLatestProductCatalogImportJob(c *gin.Context) {
+	var job models.ProductCatalogImportJob
+	db := config.GetDB()
+	if db == nil {
+		c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: gin.H{"job": nil}})
+		return
+	}
+	// Prefer active/paused/ready jobs first; otherwise return most recent within 24h.
+	err := db.Where("status IN ?", []string{"running", "queued", "paused", "ready", "uploading"}).
+		Order("updated_at DESC").First(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = db.Where("updated_at >= ?", time.Now().Add(-24*time.Hour)).
+			Order("updated_at DESC").First(&job).Error
+	}
+	if err != nil {
+		c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: gin.H{"job": nil}})
+		return
+	}
+	resp := productCatalogJobResponse(job)
+	if job.Status == "ready" && strings.TrimSpace(job.PreviewJSON) != "" {
+		if preview, perr := services.GetProductCatalogPreview(job); perr == nil {
+			resp["preview"] = preview
+		}
+	}
+	c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: resp})
 }
 
 func (bc *BackupController) UploadProductCatalogChunk(c *gin.Context) {

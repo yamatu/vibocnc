@@ -158,6 +158,8 @@ func SetupRoutes(r *gin.Engine) {
 			public.POST("/email/unsubscribe", emailController.PublicUnsubscribe)
 			public.GET("/email/track/open/:uid", emailController.PublicTrackOpen)
 			public.GET("/indexnow/key", indexNowController.GetPublicKey)
+			// Single-use short-lived backup download ticket (minted by admin-only endpoint)
+			public.GET("/backup/download/:ticket", backupController.DownloadByTicket)
 
 			// News / Articles (public read access) - cached
 			public.GET("/news", middleware.CachePublicGET(middleware.CacheTTLContent(), "cache:public:news:"), newsController.GetPublicArticles)
@@ -574,12 +576,15 @@ func SetupRoutes(r *gin.Engine) {
 			backup := admin.Group("/backup")
 			backup.Use(middleware.AdminOnly())
 			{
+				backup.GET("/info", backupController.GetBackupInfo)
+				backup.POST("/download-ticket", backupController.CreateDownloadTicket)
 				backup.GET("/db", backupController.DownloadDBBackup)
 				backup.POST("/db/restore", backupController.RestoreDBBackup)
 				backup.GET("/media", backupController.DownloadMediaBackup)
 				backup.POST("/media/restore", backupController.RestoreMediaBackup)
 				backup.GET("/products/export", backupController.DownloadProductCatalog)
 				backup.POST("/products/import/jobs", backupController.CreateProductCatalogImportJob)
+				backup.GET("/products/import/jobs/latest", backupController.GetLatestProductCatalogImportJob)
 				backup.PUT("/products/import/jobs/:id/chunk", backupController.UploadProductCatalogChunk)
 				backup.POST("/products/import/jobs/:id/complete", backupController.CompleteProductCatalogImportUpload)
 				backup.GET("/products/import/jobs/:id", backupController.GetProductCatalogImportJob)
@@ -693,6 +698,7 @@ func SetupRoutes(r *gin.Engine) {
 				analytics.GET("/v2/sessions/:id", analyticsController.V2SessionDetail)
 				analytics.GET("/v2/heatmap", analyticsController.V2Heatmap)
 				analytics.GET("/v2/events", analyticsController.V2Events)
+				analytics.GET("/v2/keywords", analyticsController.V2Keywords)
 				analytics.GET("/v2/export", analyticsController.V2ExportCSV)
 			}
 

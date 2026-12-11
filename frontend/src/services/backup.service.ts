@@ -1,6 +1,19 @@
 import { apiClient } from '@/lib/api';
 import type { APIResponse } from '@/types';
 
+export interface BackupInfo {
+  db_total_bytes: number;
+  db_slim_bytes: number;
+  db_log_bytes: number;
+  slim_skip_tables: string[];
+  product_count: number;
+  media_bytes: number;
+  media_files: number;
+  db_backup_busy: boolean;
+  media_busy: boolean;
+  catalog_busy: boolean;
+}
+
 export interface ProductCatalogImportJob {
   id: string;
   status: 'uploading' | 'ready' | 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'canceled';
@@ -61,6 +74,7 @@ export interface ProductCatalogUploadProgress {
 interface ProductCatalogJobEnvelope {
   job: ProductCatalogImportJob;
   progress: number;
+  preview?: ProductCatalogPreview;
 }
 
 interface ProductCatalogCompleteEnvelope {
@@ -68,86 +82,95 @@ interface ProductCatalogCompleteEnvelope {
   preview: ProductCatalogPreview;
 }
 
-function parseFilenameFromContentDisposition(v?: string): string | null {
-  if (!v) return null;
-  // Examples:
-  // attachment; filename="fanuc-db-backup-20260117-000000.zip"
-  // attachment; filename=fanuc-db-backup.zip
-  const m = /filename\*?=(?:UTF-8''|")?([^\";]+)"?/i.exec(v);
-  if (!m?.[1]) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return m[1];
-  }
+interface DownloadTicketResponse {
+  ticket: string;
+  url: string;
+  expires_in: number;
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
+function triggerNativeDownload(url: string) {
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
 }
 
 export class BackupService {
-  static async downloadDbZip(): Promise<void> {
-    const res = await apiClient.get<Blob>('/admin/backup/db', {
-      responseType: 'blob',
-      timeout: 30 * 60 * 1000,
+  static async getBackupInfo(): Promise<BackupInfo> {
+    const res = await apiClient.get<APIResponse<BackupInfo>>('/admin/backup/info', {
+      timeout: 30_000,
     });
-    const filename =
-      parseFilenameFromContentDisposition(String(res.headers['content-disposition'] || '')) ||
-      'fanuc-db-backup.zip';
-    downloadBlob(res.data, filename);
+    if (res.data.success && res.data.data) return res.data.data;
+    throw new Error(res.data.message || 'Failed to load backup diagnostics');
+  }
+
+  private static async startTicketDownload(
+    target: 'db' | 'media' | 'products',
+    mode: 'full' | 'slim' = 'full'
+  ): Promise<void> {
+    const res = await apiClient.post<APIResponse<DownloadTicketResponse>>('/admin/backup/download-ticket', {
+      target,
+      mode,
+    });
+    if (!res.data.success || !res.data.data?.url) {
+      throw new Error(res.data.message || 'Failed to prepare streaming download');
+    }
+    triggerNativeDownload(res.data.data.url);
+  }
+
+  static async downloadDbZip(mode: 'full' | 'slim' = 'slim'): Promise<void> {
+    await this.startTicketDownload('db', mode);
   }
 
   static async downloadMediaZip(): Promise<void> {
-    const res = await apiClient.get<Blob>('/admin/backup/media', {
-      responseType: 'blob',
-      timeout: 30 * 60 * 1000,
-    });
-    const filename =
-      parseFilenameFromContentDisposition(String(res.headers['content-disposition'] || '')) ||
-      'fanuc-media-backup.zip';
-    downloadBlob(res.data, filename);
+    await this.startTicketDownload('media', 'full');
   }
 
-  static async restoreDbZip(file: File): Promise<void> {
+  static async restoreDbZip(file: File, onProgress?: (percent: number) => void): Promise<void> {
     const form = new FormData();
     form.append('file', file);
     const res = await apiClient.post<APIResponse<unknown>>('/admin/backup/db/restore?force=1', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 30 * 60 * 1000,
+      timeout: 45 * 60 * 1000,
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total && evt.total > 0) {
+          onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      },
     });
     if (res.data.success) return;
     throw new Error(res.data.message || res.data.error || 'Failed to restore database');
   }
 
-  static async restoreMediaZip(file: File): Promise<void> {
+  static async restoreMediaZip(file: File, onProgress?: (percent: number) => void): Promise<void> {
     const form = new FormData();
     form.append('file', file);
     const res = await apiClient.post<APIResponse<unknown>>('/admin/backup/media/restore?force=1', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 30 * 60 * 1000,
+      timeout: 45 * 60 * 1000,
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total && evt.total > 0) {
+          onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      },
     });
     if (res.data.success) return;
     throw new Error(res.data.message || res.data.error || 'Failed to restore media');
   }
 
   static async downloadProductCatalog(): Promise<void> {
-    const res = await apiClient.get<Blob>('/admin/backup/products/export', {
-      responseType: 'blob',
-      timeout: 60 * 60 * 1000,
-    });
-    const filename =
-      parseFilenameFromContentDisposition(String(res.headers['content-disposition'] || '')) ||
-      'product-catalog.zip';
-    downloadBlob(res.data, filename);
+    await this.startTicketDownload('products', 'full');
+  }
+
+  static async getLatestProductCatalogImport(): Promise<ProductCatalogJobEnvelope | null> {
+    const response = await apiClient.get<APIResponse<ProductCatalogJobEnvelope>>(
+      '/admin/backup/products/import/jobs/latest'
+    );
+    if (response.data.success && response.data.data?.job) return response.data.data;
+    return null;
   }
 
   static async createProductCatalogImport(file: File): Promise<ProductCatalogImportJob> {
@@ -238,7 +261,7 @@ export class BackupService {
     const response = await apiClient.post<APIResponse<ProductCatalogCompleteEnvelope>>(
       `/admin/backup/products/import/jobs/${encodeURIComponent(job.id)}/complete`,
       {},
-      { timeout: 10 * 60 * 1000 }
+      { timeout: 15 * 60 * 1000 }
     );
     if (response.data.success && response.data.data) return response.data.data;
     throw new Error(response.data.message || 'Product catalog validation failed');
@@ -277,4 +300,3 @@ export class BackupService {
     throw new Error(response.data.message || 'Failed to cancel product catalog import');
   }
 }
-

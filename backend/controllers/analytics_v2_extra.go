@@ -286,9 +286,22 @@ func (ac *AnalyticsController) V2ExportCSV(c *gin.Context) {
 	_ = w.Write([]string{
 		"Started At", "Last Seen", "Duration (s)", "Visitor Type", "Customer Email",
 		"IP Address", "Country", "Region", "City", "Channel", "Referrer",
+		"Inbound Keyword", "Keyword Basis",
 		"UTM Source", "UTM Medium", "UTM Campaign", "Device", "Browser", "OS",
 		"Language", "Entry Page", "Exit Page", "Pageviews", "Events", "Is Bot", "Session ID",
 	})
+	kwInputs := make([]kwSessionInput, 0, len(rows))
+	for _, r := range rows {
+		kwInputs = append(kwInputs, kwSessionInput{
+			SessionID:     r.SessionID,
+			Channel:       r.Channel,
+			ReferrerHost:  r.ReferrerHost,
+			UTMCampaign:   r.UTMCampaign,
+			SearchKeyword: r.SearchKeyword,
+			EntryPath:     r.EntryPath,
+		})
+	}
+	kwMap := resolveSessionKeywords(db, kwInputs)
 	for _, r := range rows {
 		vt := "Returning"
 		if r.IsNewVisitor {
@@ -298,6 +311,7 @@ func (ac *AnalyticsController) V2ExportCSV(c *gin.Context) {
 		if r.IsBot {
 			botStr = "Yes"
 		}
+		ik := kwMap[r.SessionID]
 		_ = w.Write([]string{
 			r.StartedAt.In(loc).Format("2006-01-02 15:04:05"),
 			r.LastSeenAt.In(loc).Format("2006-01-02 15:04:05"),
@@ -310,6 +324,8 @@ func (ac *AnalyticsController) V2ExportCSV(c *gin.Context) {
 			r.City,
 			r.Channel,
 			r.ReferrerHost,
+			ik.Keyword,
+			ik.Basis,
 			r.UTMSource,
 			r.UTMMedium,
 			r.UTMCampaign,

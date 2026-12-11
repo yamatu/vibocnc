@@ -162,6 +162,7 @@ export const queryKeys = {
     v2Realtime: () => [...queryKeys.analytics.all(), 'v2', 'realtime'] as const,
     v2Heatmap: (q: unknown) => [...queryKeys.analytics.all(), 'v2', 'heatmap', q] as const,
     v2Events: (q: unknown) => [...queryKeys.analytics.all(), 'v2', 'events', q] as const,
+    v2Keywords: (q: unknown) => [...queryKeys.analytics.all(), 'v2', 'keywords', q] as const,
     v2Sessions: (q: unknown, opts: unknown) => [...queryKeys.analytics.all(), 'v2', 'sessions', q, opts] as const,
     v2SessionDetail: (id: string) => [...queryKeys.analytics.all(), 'v2', 'session', id] as const,
     overview: (filters: unknown) => [...queryKeys.analytics.all(), 'overview', filters] as const,

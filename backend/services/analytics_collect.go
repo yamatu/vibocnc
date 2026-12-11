@@ -477,6 +477,50 @@ func sessionSource(src CollectSource, siteHost string) (refHost, refURL, utmSour
 	return
 }
 
+// extractSessionSearchKeyword captures explicit search query keywords from
+// search-engine referrer parameters (q/p/wd/word/text/query/keyword/kw),
+// campaign utm_term, or landing search query params before query strings are stripped.
+func extractSessionSearchKeyword(src CollectSource, siteHost string) string {
+	cleanKW := func(raw string) string {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			return ""
+		}
+		if decoded, err := url.QueryUnescape(s); err == nil && strings.TrimSpace(decoded) != "" {
+			s = strings.TrimSpace(decoded)
+		}
+		s = strings.Join(strings.Fields(s), " ")
+		if len(s) < 2 || len(s) > 200 {
+			return ""
+		}
+		low := strings.ToLower(s)
+		if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+			return ""
+		}
+		return truncateUTF8(s, 200)
+	}
+	if r := strings.TrimSpace(src.Referrer); r != "" && len(r) < 4096 {
+		if u, err := url.Parse(r); err == nil && u.Host != "" && normalizeHost(u.Host) != normalizeHost(siteHost) {
+			rq := u.Query()
+			for _, key := range []string{"q", "wd", "word", "p", "text", "query", "keyword", "kw", "k", "search"} {
+				if kw := cleanKW(rq.Get(key)); kw != "" {
+					return kw
+				}
+			}
+		}
+	}
+	if lqStr := strings.TrimPrefix(strings.TrimSpace(src.LandingQuery), "?"); lqStr != "" {
+		if lq, err := url.ParseQuery(lqStr); err == nil {
+			for _, key := range []string{"utm_term", "q", "search", "keyword", "kw", "s"} {
+				if kw := cleanKW(lq.Get(key)); kw != "" {
+					return kw
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func sanitizeProps(in map[string]interface{}) string {
 	if len(in) == 0 {
 		return ""
@@ -554,6 +598,7 @@ func ProcessCollect(p CollectPayload, meta CollectMeta) {
 	buildSession := func(path string, ts time.Time) models.AnalyticsSession {
 		if sessionTemplate == nil {
 			refHost, refURL, us, um, uc, channel := sessionSource(p.Source, meta.Host)
+			searchKW := extractSessionSearchKeyword(p.Source, meta.Host)
 			geo, geoCached := LookupGeoIPCached(meta.IP)
 			if geo == nil {
 				geo = &GeoIPResult{}
@@ -585,10 +630,11 @@ func ProcessCollect(p CollectPayload, meta CollectMeta) {
 				Channel:      channel,
 				ReferrerHost: refHost,
 				Referrer:     refURL,
-				UTMSource:    us,
-				UTMMedium:    um,
-				UTMCampaign:  uc,
-				Device:       ua.Device,
+				UTMSource:     us,
+				UTMMedium:     um,
+				UTMCampaign:   uc,
+				SearchKeyword: searchKW,
+				Device:        ua.Device,
 				Browser:      ua.Browser,
 				OS:           ua.OS,
 				ScreenWidth:  screen,
@@ -706,9 +752,9 @@ func EnqueueAnalyticsItem(it AnalyticsItem) {
 
 const sessionUpsertSQL = `INSERT INTO analytics_sessions
  (session_id, visitor_id, is_new_visitor, customer_id, ip_address, country_code, country, region, city,
-  channel, referrer_host, referrer, utm_source, utm_medium, utm_campaign, device, browser, os,
+  channel, referrer_host, referrer, utm_source, utm_medium, utm_campaign, search_keyword, device, browser, os,
   screen_width, language, entry_path, exit_path, pageviews, events, is_bot, started_at, last_seen_at)
- VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?, ?,?,?,?,1,0,?,?,?)
+ VALUES (?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?, ?,?,?,?,1,0,?,?,?)
  ON DUPLICATE KEY UPDATE
   exit_path = IF(VALUES(last_seen_at) >= last_seen_at, VALUES(exit_path), exit_path),
   last_seen_at = GREATEST(last_seen_at, VALUES(last_seen_at)),
@@ -718,6 +764,7 @@ const sessionUpsertSQL = `INSERT INTO analytics_sessions
   country = IF(country = '', VALUES(country), country),
   region = IF(region = '', VALUES(region), region),
   city = IF(city = '', VALUES(city), city),
+  search_keyword = IF(search_keyword = '', VALUES(search_keyword), search_keyword),
   is_bot = (is_bot OR VALUES(is_bot))`
 
 func persistAnalyticsItem(db *gorm.DB, it AnalyticsItem) error {
@@ -733,7 +780,7 @@ func persistAnalyticsItem(db *gorm.DB, it AnalyticsItem) error {
 		s := it.Session
 		return db.Exec(sessionUpsertSQL,
 			s.SessionID, s.VisitorID, s.IsNewVisitor, s.CustomerID, s.IPAddress, s.CountryCode, s.Country, s.Region, s.City,
-			s.Channel, s.ReferrerHost, s.Referrer, s.UTMSource, s.UTMMedium, s.UTMCampaign, s.Device, s.Browser, s.OS,
+			s.Channel, s.ReferrerHost, s.Referrer, s.UTMSource, s.UTMMedium, s.UTMCampaign, s.SearchKeyword, s.Device, s.Browser, s.OS,
 			s.ScreenWidth, s.Language, s.EntryPath, s.ExitPath, s.IsBot, s.StartedAt, s.LastSeenAt,
 		).Error
 	case "event":
