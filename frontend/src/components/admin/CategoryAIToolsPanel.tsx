@@ -1,13 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 import {
   ArrowPathIcon,
+  ArrowTopRightOnSquareIcon,
   BoltIcon,
   CheckCircleIcon,
-  DocumentMagnifyingGlassIcon,
   SparklesIcon,
   StopIcon,
   TrashIcon,
@@ -65,7 +66,8 @@ function errorText(error: unknown, fallback: string) {
   return fallback;
 }
 
-export default function CategoryAIToolsPanel() {
+export default function CategoryAIToolsPanel(props: { selectedBrandName?: string }) {
+  const { selectedBrandName } = props;
   const { locale } = useAdminI18n();
   const zh = locale === 'zh';
   const queryClient = useQueryClient();
@@ -102,6 +104,14 @@ export default function CategoryAIToolsPanel() {
   } | null>(null);
   const ruleStopRef = useRef(false);
 
+  // Sync brand selector if user picked a supported brand in the explorer (only when modal closed)
+  useEffect(() => {
+    if (!ruleModalOpen && selectedBrandName) {
+      const matched = OEM_RULE_BRANDS.find((b) => b.toLowerCase() === selectedBrandName.toLowerCase());
+      if (matched) setRuleBrand(matched);
+    }
+  }, [selectedBrandName, ruleModalOpen]);
+
   const invalidateCategoryData = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.categories.lists() });
     queryClient.invalidateQueries({ queryKey: queryKeys.categories.tree() });
@@ -129,7 +139,7 @@ export default function CategoryAIToolsPanel() {
     if (!cleanupPlan) return;
     const summary = zh
       ? `确认执行清理？将合并 ${cleanupPlan.merges.length} 个重复分类、删除 ${cleanupPlan.deletions.length} 个空分类。产品会被移动到保留的分类，此操作不可撤销。`
-      : `Apply cleanup? ${cleanupPlan.merges.length} duplicates will be merged and ${cleanupPlan.deletions.length} empty categories deleted. Products move to the surviving category; this cannot be undone.`;
+      : `Apply cleanup? ${cleanupPlan.merges.length} duplicates will be merged and ${cleanupPlan.deletions.length} empty categories deleted.`;
     if (!window.confirm(summary)) return;
     setApplyingCleanup(true);
     try {
@@ -172,7 +182,7 @@ export default function CategoryAIToolsPanel() {
   const applyRuleReclassify = async () => {
     const confirmMsg = zh
       ? `确定按原厂型号规则批量重分类${ruleBrand ? ` (${ruleBrand})` : ''}？将自动迁移分类、校正原产国并补全解码技术参数。`
-      : `Run deterministic OEM catalog rule reclassification${ruleBrand ? ` for ${ruleBrand}` : ''}? Matching products move cleanly into Brand > Product Type categories with verified origin countries and specs.`;
+      : `Run deterministic OEM rule reclassification${ruleBrand ? ` for ${ruleBrand}` : ''}?`;
     if (!window.confirm(confirmMsg)) return;
 
     ruleStopRef.current = false;
@@ -233,7 +243,7 @@ export default function CategoryAIToolsPanel() {
       toast.success(
         zh
           ? `规则重分类完成：扫描 ${totals.processed.toLocaleString()}，命中 ${totals.matched.toLocaleString()}，迁移 ${totals.moved.toLocaleString()} 个产品`
-          : `Reclassified ${totals.moved.toLocaleString()} products (${totals.matched.toLocaleString()} matched out of ${totals.processed.toLocaleString()})`
+          : `Reclassified ${totals.moved.toLocaleString()} products (${totals.matched.toLocaleString()} matched)`
       );
     } catch (error: unknown) {
       toast.error(errorText(error, zh ? '规则批量重分类失败' : 'Rule reclassification failed'));
@@ -244,8 +254,8 @@ export default function CategoryAIToolsPanel() {
 
   const runCategorySeo = async () => {
     const message = zh
-      ? '为所有描述缺失或过于简单的分类生成 SEO 描述？AI 会按「品牌 + 类型 + 示例型号」为每个分类页写 2-3 句自然的介绍文案，已有完整描述的分类会跳过。'
-      : 'Generate SEO descriptions for categories with missing or thin descriptions? The AI writes 2-3 natural sentences per category page from the brand, type, and sample models; complete descriptions are kept.';
+      ? '为所有描述缺失或过于简单的分类生成 SEO 描述？AI 会按「品牌 + 类型 + 示例型号」生成 2-3 句介绍文案，已有完整描述的分类自动跳过。'
+      : 'Generate SEO descriptions for categories with missing or thin descriptions? Complete descriptions are skipped.';
     if (!window.confirm(message)) return;
     setCategorySeoRunning(true);
     setCategorySeoProgress({ processed: 0, updated: 0 });
@@ -273,338 +283,445 @@ export default function CategoryAIToolsPanel() {
   };
 
   return (
-    <div className="overflow-hidden rounded-lg bg-white shadow">
-      <div className="flex items-start gap-3 border-b border-gray-200 px-6 py-4">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
-          <SparklesIcon className="h-5 w-5" />
-        </span>
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900">{zh ? '分类整理与规则重分类引擎' : 'Taxonomy Cleanup & OEM Rule Reclassification'}</h2>
-          <p className="mt-0.5 text-sm text-gray-500">
-            {zh
-              ? '按各大原厂（Siemens / AB / Schneider / SICK / FANUC / Honeywell / Bosch Rexroth / Festo 等 30+ 品牌）型号命名规律极速拆分「Other Parts」杂项桶，合并重复分类、删除空分类并生成分类 SEO 文案。'
-              : 'Decode OEM catalog numbers across 30+ automation brands to rescue products out of Other Parts buckets, merge duplicates, delete empty nodes, and generate category SEO copy.'}
-          </p>
+    <div className="rounded-xl border border-slate-200/80 bg-white shadow-sm">
+      <div className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
+            <SparklesIcon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">
+                {zh ? '分类整理与规则重分类工具栏' : 'Taxonomy Cleanup & OEM Rule Engine'}
+              </h2>
+              {!isAdmin && (
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 border border-amber-200">
+                  {zh ? '需管理员权限' : 'Admin only'}
+                </span>
+              )}
+            </div>
+            <p className="truncate text-xs text-slate-500">
+              {zh
+                ? '按 32 个原厂型号规则拆分 Other Parts 杂项桶、合并重复/空分类或补全分类页 SEO 描述'
+                : 'Rescue products from Other Parts across 32 OEM rule sets, clean duplicates/empty nodes, or generate category SEO'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!isAdmin || applyingRules}
+            onClick={() => setRuleModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            <BoltIcon className="h-3.5 w-3.5 text-amber-400" />
+            {zh ? '原厂规则极速重分类' : 'OEM Rule Reclassify'}
+          </button>
+
+          <button
+            type="button"
+            disabled={!isAdmin || previewingCleanup || applyingCleanup}
+            onClick={() => {
+              setCleanupModalOpen(true);
+              if (!cleanupPlan) void previewCleanup();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+          >
+            {previewingCleanup ? (
+              <ArrowPathIcon className="h-3.5 w-3.5 animate-spin text-slate-500" />
+            ) : (
+              <TrashIcon className="h-3.5 w-3.5 text-rose-500" />
+            )}
+            {zh ? '清理重复 / 空分类' : 'Clean Duplicates / Empty'}
+          </button>
+
+          <button
+            type="button"
+            disabled={!isAdmin || categorySeoRunning}
+            onClick={() => void runCategorySeo()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+          >
+            {categorySeoRunning ? (
+              <ArrowPathIcon className="h-3.5 w-3.5 animate-spin text-teal-600" />
+            ) : (
+              <SparklesIcon className="h-3.5 w-3.5 text-teal-600" />
+            )}
+            {categorySeoRunning && categorySeoProgress
+              ? (zh ? `SEO 生成中 ${categorySeoProgress.updated}/${categorySeoProgress.processed}` : `SEO ${categorySeoProgress.updated}/${categorySeoProgress.processed}`)
+              : (zh ? '补全分类 SEO 文案' : 'Generate Category SEO')}
+          </button>
+
+          <Link
+            href="/admin/products"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          >
+            <span>{zh ? '产品 AI 优化' : 'Product AI'}</span>
+            <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 text-slate-400" />
+          </Link>
         </div>
       </div>
-      {!isAdmin && (
-        <p className="border-b border-amber-100 bg-amber-50 px-6 py-2.5 text-xs text-amber-800">
-          {zh ? '以下操作需要管理员权限。' : 'These actions require administrator access.'}
-        </p>
-      )}
 
-      <div className="grid gap-4 p-6 md:grid-cols-2 xl:grid-cols-3">
-        {/* Cleanup card */}
-        <div className="flex flex-col rounded-lg border border-gray-200 p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <TrashIcon className="h-4 w-4 text-red-500" />
-            {zh ? '清理混乱分类' : 'Clean up categories'}
-          </h3>
-          <p className="mt-1 flex-1 text-xs leading-5 text-gray-500">
-            {zh
-              ? '合并同级重复分类（如 “Servo Drive” 与 “Servo Drives”），产品自动移入保留的分类；删除整棵无产品的空分类。'
-              : 'Merges duplicate siblings (e.g. "Servo Drive" vs "Servo Drives") moving products into the survivor, and deletes empty subtrees.'}
-          </p>
-          <div className="mt-3 space-y-1.5 text-xs text-gray-700">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={cleanupOptions.merge_duplicates} onChange={(event) => setCleanupOptions((current) => ({ ...current, merge_duplicates: event.target.checked }))} className="rounded border-gray-300 text-violet-600 focus:ring-violet-500" />
-              {zh ? '合并重复分类' : 'Merge duplicates'}
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={cleanupOptions.delete_empty} onChange={(event) => setCleanupOptions((current) => ({ ...current, delete_empty: event.target.checked }))} className="rounded border-gray-300 text-violet-600 focus:ring-violet-500" />
-              {zh ? '删除隐藏的空分类' : 'Delete hidden empty categories'}
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={cleanupOptions.delete_empty_active} disabled={!cleanupOptions.delete_empty} onChange={(event) => setCleanupOptions((current) => ({ ...current, delete_empty_active: event.target.checked }))} className="rounded border-gray-300 text-violet-600 focus:ring-violet-500 disabled:opacity-40" />
-              {zh ? '空分类即使前台可见也删除' : 'Also delete visible empty categories'}
-            </label>
-          </div>
-          <button
-            onClick={previewCleanup}
-            disabled={!isAdmin || previewingCleanup || (!cleanupOptions.merge_duplicates && !cleanupOptions.delete_empty)}
-            className="mt-3 inline-flex items-center justify-center gap-2 rounded-md bg-gray-900 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {previewingCleanup ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <DocumentMagnifyingGlassIcon className="h-4 w-4" />}
-            {zh ? '扫描并预览' : 'Scan & preview'}
-          </button>
-        </div>
-
-        {/* OEM Catalog Rule Reclassification Card */}
-        <div className="flex flex-col rounded-lg border border-blue-200 bg-blue-50/40 p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <BoltIcon className="h-4 w-4 text-blue-600" />
-            {zh ? 'OEM 型号规则极速重分类' : 'Fast OEM Catalog Rule Reclassify'}
-          </h3>
-          <p className="mt-1 text-xs leading-5 text-gray-600">
-            {zh
-              ? '基于原厂产品手册前缀规则（6ES7/3RT/20G/1756/ATV/WLG/ACS/R90 等），毫秒级识别并迁移杂项桶产品，同时修正原产国与参数。'
-              : 'Reclassifies messy Other Parts items offline using official OEM part-number prefixes (e.g. 6ES7, 20G, 1756, ATV, ACS) and fixes origin country + decoded specs.'}
-          </p>
-          <div className="mt-3 space-y-2 text-xs">
-            <div>
-              <label className="mb-1 block font-medium text-gray-700">{zh ? '限定品牌（可选）' : 'Brand scope'}</label>
-              <select
-                value={ruleBrand}
-                onChange={(e) => setRuleBrand(e.target.value)}
-                disabled={applyingRules}
-                className="w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-500 focus:outline-none"
-              >
-                <option value="">{zh ? '全部支持品牌（30+ OEM）' : 'All Supported OEM Brands (30+)'}</option>
-                {OEM_RULE_BRANDS.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
-            <label className="flex items-center gap-2 text-gray-700">
-              <input
-                type="checkbox"
-                checked={onlyOtherParts}
-                disabled={applyingRules}
-                onChange={(e) => setOnlyOtherParts(e.target.checked)}
-                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              {zh ? '仅扫描 Other Parts / 根分类下的产品' : 'Only scan Other Parts / root buckets'}
-            </label>
-          </div>
-          {ruleProgress && (
-            <div className="mt-2.5 rounded-md border border-blue-200 bg-white px-2.5 py-2 text-[11px] text-blue-900">
-              <div className="font-semibold">
-                {zh
-                  ? `第 ${ruleProgress.batches} 批：已扫 ${ruleProgress.processed.toLocaleString()} · 命中 ${ruleProgress.matched.toLocaleString()} · 已移类 ${ruleProgress.moved.toLocaleString()}`
-                  : `Batch ${ruleProgress.batches}: ${ruleProgress.processed.toLocaleString()} scanned · ${ruleProgress.matched.toLocaleString()} matched · ${ruleProgress.moved.toLocaleString()} moved`}
-              </div>
-              <div className="mt-0.5 text-gray-600">
-                {zh
-                  ? `原产地修正 ${ruleProgress.origin_fixed.toLocaleString()} · 参数补全 ${ruleProgress.specs_filled.toLocaleString()}`
-                  : `Origin fixed ${ruleProgress.origin_fixed.toLocaleString()} · Specs filled ${ruleProgress.specs_filled.toLocaleString()}`}
-              </div>
-            </div>
-          )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={previewRuleReclassify}
-              disabled={!isAdmin || previewingRules || applyingRules}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {previewingRules ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <DocumentMagnifyingGlassIcon className="h-4 w-4" />}
-              {zh ? '预览命中' : 'Preview'}
-            </button>
-            {applyingRules ? (
+      {/* Live running progress strip */}
+      {(applyingRules || categorySeoRunning) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/80 px-4 py-2 text-xs">
+          {applyingRules && ruleProgress && (
+            <div className="flex flex-wrap items-center gap-3 text-slate-700">
+              <span className="inline-flex items-center gap-1.5 font-medium text-violet-700">
+                <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
+                {zh ? `原厂规则重分类进行中（第 ${ruleProgress.batches} 批）` : `Reclassifying (batch ${ruleProgress.batches})`}
+              </span>
+              <span className="tabular-nums">
+                {zh ? '扫描' : 'Scanned'}: <strong>{ruleProgress.processed.toLocaleString()}</strong>
+              </span>
+              <span className="tabular-nums text-emerald-700">
+                {zh ? '迁移' : 'Moved'}: <strong>{ruleProgress.moved.toLocaleString()}</strong>
+              </span>
+              <span className="tabular-nums text-slate-500">
+                {zh ? '产地修复' : 'Origins'}: {ruleProgress.origin_fixed.toLocaleString()}
+              </span>
               <button
                 type="button"
                 onClick={() => { ruleStopRef.current = true; }}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
               >
-                <StopIcon className="h-4 w-4" />
+                <StopIcon className="h-3 w-3" />
                 {zh ? '停止' : 'Stop'}
               </button>
-            ) : (
+            </div>
+          )}
+          {categorySeoRunning && categorySeoProgress && (
+            <span className="inline-flex items-center gap-1.5 font-medium text-teal-700">
+              <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />
+              {zh
+                ? `分类 SEO 生成中：已检查 ${categorySeoProgress.processed} 个，已更新 ${categorySeoProgress.updated} 个`
+                : `Generating category SEO: ${categorySeoProgress.processed} checked, ${categorySeoProgress.updated} updated`}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* OEM Rule Reclassify Modal */}
+      {ruleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {zh ? '原厂型号规则极速重分类（零 AI 费用）' : 'OEM Catalog Rule Reclassification'}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {zh
+                    ? '按 Siemens / AB / Schneider / FANUC / ABB / SICK 等 32 个品牌原厂编号规律，精准迁移产品并校正产地与参数'
+                    : 'Deterministic part-number decoding across 32 OEM brands — moves items cleanly and fills origin & specs'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setRuleModalOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="border-b border-slate-100 bg-slate-50 px-5 py-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-2 text-slate-700">
+                  <span className="font-medium">{zh ? '目标品牌' : 'Brand'}:</span>
+                  <select
+                    value={ruleBrand}
+                    onChange={(e) => setRuleBrand(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-500 focus:outline-none"
+                  >
+                    <option value="">{zh ? '全部 32 个支持品牌' : 'All 32 supported brands'}</option>
+                    {OEM_RULE_BRANDS.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyOtherParts}
+                    onChange={(e) => setOnlyOtherParts(e.target.checked)}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                  />
+                  {zh ? '只扫描 Other Parts 杂项桶（推荐）' : 'Only scan Other Parts buckets (recommended)'}
+                </label>
+
+                <button
+                  type="button"
+                  disabled={previewingRules}
+                  onClick={() => void previewRuleReclassify()}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  {previewingRules && <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />}
+                  {zh ? '预览前 2,000 条' : 'Preview First 2,000'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              {!ruleResult ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-8 text-center text-xs text-slate-500">
+                  {zh
+                    ? '点击「预览前 2,000 条」查看命中分类分布，或直接点击右下角「全量执行规则重分类」。'
+                    : 'Click "Preview First 2,000" to inspect matches, or run full batch reclassification directly.'}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-[11px] text-slate-500">{zh ? '扫描产品' : 'Scanned'}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{ruleResult.processed.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                      <div className="text-[11px] text-emerald-700">{zh ? '命中规则' : 'Matched'}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-emerald-900">{ruleResult.matched.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+                      <div className="text-[11px] text-blue-700">{zh ? '原产国校正' : 'Origin Fixed'}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-blue-900">{ruleResult.origin_fixed.toLocaleString()}</div>
+                    </div>
+                    <div className="rounded-lg border border-violet-200 bg-violet-50 p-3">
+                      <div className="text-[11px] text-violet-700">{zh ? '解码参数填充' : 'Specs Filled'}</div>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-violet-900">{ruleResult.specs_filled.toLocaleString()}</div>
+                    </div>
+                  </div>
+
+                  {ruleResult.breakdown && ruleResult.breakdown.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-xs font-semibold text-slate-600">{zh ? '目标分类分布' : 'Target Category Breakdown'}</h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ruleResult.breakdown.slice(0, 30).map((b) => (
+                          <span key={b.target_path} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700">
+                            <span>{b.target_path}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-900">{b.count}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {ruleResult.samples && ruleResult.samples.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-xs font-semibold text-slate-600">{zh ? '迁移样本' : 'Sample Matches'}</h4>
+                      <div className="overflow-hidden rounded-lg border border-slate-200">
+                        <table className="min-w-full divide-y divide-slate-200 text-xs">
+                          <thead className="bg-slate-50 text-left text-slate-500">
+                            <tr>
+                              <th className="px-3 py-2">SKU</th>
+                              <th className="px-3 py-2">{zh ? '原分类' : 'From'}</th>
+                              <th className="px-3 py-2">{zh ? '目标分类' : 'Target'}</th>
+                              <th className="px-3 py-2">{zh ? '产地' : 'Origin'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {ruleResult.samples.slice(0, 40).map((s) => (
+                              <tr key={s.product_id}>
+                                <td className="px-3 py-1.5 font-mono text-slate-800">{s.sku}</td>
+                                <td className="px-3 py-1.5 text-slate-500">{s.current_category}</td>
+                                <td className="px-3 py-1.5 font-medium text-emerald-700">{s.target_path}</td>
+                                <td className="px-3 py-1.5 text-slate-600">{s.origin_country || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
               <button
                 type="button"
-                onClick={applyRuleReclassify}
-                disabled={!isAdmin || previewingRules}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => setRuleModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
               >
-                <CheckCircleIcon className="h-4 w-4" />
-                {zh ? '一键批量重分类' : 'Reclassify all'}
+                {zh ? '关闭' : 'Close'}
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Category SEO descriptions card */}
-        <div className="flex flex-col rounded-lg border border-gray-200 p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            <DocumentMagnifyingGlassIcon className="h-4 w-4 text-teal-600" />
-            {zh ? '分类页 SEO 描述' : 'Category page SEO'}
-          </h3>
-          <p className="mt-1 flex-1 text-xs leading-5 text-gray-500">
-            {zh
-              ? '为描述缺失或过于简单的分类页批量生成 SEO 介绍文案（品牌 + 类型 + 示例型号），已有完整描述的分类保持不变。'
-              : 'Batch-writes SEO descriptions for category pages with missing or thin copy, built from the brand, type, and sample models. Complete descriptions are kept.'}
-          </p>
-          {categorySeoProgress && (
-            <p className="mt-2 text-xs font-medium text-teal-700">
-              {zh ? `进度：已检查 ${categorySeoProgress.processed}，已更新 ${categorySeoProgress.updated}` : `Progress: ${categorySeoProgress.processed} checked, ${categorySeoProgress.updated} updated`}
-            </p>
-          )}
-          <button
-            onClick={runCategorySeo}
-            disabled={!isAdmin || categorySeoRunning}
-            className="mt-3 inline-flex items-center justify-center gap-2 rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {categorySeoRunning ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <SparklesIcon className="h-4 w-4" />}
-            {zh ? '生成分类描述' : 'Generate descriptions'}
-          </button>
-        </div>
-      </div>
-
-      {/* Cleanup preview modal */}
-      {cleanupModalOpen && cleanupPlan ? (
-        <div className="fixed inset-0 z-[70] overflow-y-auto" role="dialog" aria-modal="true">
-          <div className="flex min-h-screen items-center justify-center px-4 py-8">
-            <div className="fixed inset-0 bg-gray-900/60" onClick={() => !applyingCleanup && setCleanupModalOpen(false)} />
-            <div className="relative flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg bg-white shadow-xl">
-              <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">{zh ? '分类清理预览' : 'Cleanup preview'}</h2>
-                  <p className="mt-0.5 text-sm text-gray-500">
-                    {zh
-                      ? `共 ${cleanupPlan.total_categories} 个分类：${cleanupPlan.merges.length} 个重复待合并，${cleanupPlan.deletions.length} 个空分类待删除`
-                      : `${cleanupPlan.total_categories} categories: ${cleanupPlan.merges.length} duplicates to merge, ${cleanupPlan.deletions.length} empty to delete`}
-                  </p>
-                </div>
-                <button onClick={() => setCleanupModalOpen(false)} disabled={applyingCleanup} className="rounded-md p-2 text-gray-500 hover:bg-gray-50">
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                {cleanupResult && (
-                  <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
-                    {zh
-                      ? `已执行：合并 ${cleanupResult.merged_count} 个、删除 ${cleanupResult.deleted_count} 个，移动 ${cleanupResult.moved_products} 个产品。`
-                      : `Applied: ${cleanupResult.merged_count} merged, ${cleanupResult.deleted_count} deleted, ${cleanupResult.moved_products} products moved.`}
-                  </div>
-                )}
-                {cleanupPlan.merges.length > 0 && (
-                  <div>
-                    <h3 className="text-sm font-semibold text-gray-900">{zh ? '将合并的重复分类' : 'Duplicates to merge'}</h3>
-                    <div className="mt-2 max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-200">
-                      {cleanupPlan.merges.map((merge) => (
-                        <div key={`${merge.source_id}-${merge.target_id}`} className="px-3 py-2 text-sm">
-                          <div className="flex flex-wrap items-center gap-1.5 text-gray-800">
-                            <span className="font-medium text-red-700 line-through decoration-red-300">{merge.source_path}</span>
-                            <span className="text-gray-400">→</span>
-                            <span className="font-medium text-emerald-700">{merge.target_path}</span>
-                          </div>
-                          <div className="mt-0.5 text-xs text-gray-500">
-                            {zh
-                              ? `${merge.product_count} 个产品、${merge.child_count} 个子分类将移入保留的分类（${merge.reason === 'duplicate slug' ? '重复链接' : '重复名称'}）`
-                              : `${merge.product_count} products and ${merge.child_count} children move to the survivor (${merge.reason})`}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {cleanupPlan.deletions.length > 0 && (
-                  <div>
-                    <h3 className="text-sm font-semibold text-gray-900">{zh ? '将删除的空分类' : 'Empty categories to delete'}</h3>
-                    <div className="mt-2 max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-200">
-                      {cleanupPlan.deletions.map((deletion) => (
-                        <div key={deletion.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                          <span className="min-w-0 truncate text-gray-800">{deletion.path}</span>
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${deletion.is_active ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>
-                            {deletion.is_active ? (zh ? '前台可见' : 'Visible') : (zh ? '已隐藏' : 'Hidden')}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {cleanupPlan.merges.length === 0 && cleanupPlan.deletions.length === 0 && (
-                  <p className="rounded-md bg-green-50 p-4 text-sm text-green-700">
-                    {zh ? '没有发现需要清理的分类，分类树已经很干净。' : 'Nothing to clean up — the category tree is already tidy.'}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-3 border-t border-gray-200 px-6 py-4">
-                <button onClick={() => setCleanupModalOpen(false)} disabled={applyingCleanup} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                  {zh ? '关闭' : 'Close'}
-                </button>
-                {(cleanupPlan.merges.length > 0 || cleanupPlan.deletions.length > 0) && !cleanupResult && (
-                  <button onClick={applyCleanup} disabled={applyingCleanup} className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
-                    {applyingCleanup ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <TrashIcon className="h-4 w-4" />}
-                    {applyingCleanup ? (zh ? '正在清理…' : 'Cleaning…') : (zh ? '确认执行清理' : 'Apply cleanup')}
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                disabled={!isAdmin || applyingRules}
+                onClick={() => void applyRuleReclassify()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                <BoltIcon className="h-3.5 w-3.5 text-amber-400" />
+                {zh ? '全量执行规则重分类' : 'Apply Rule Reclassification'}
+              </button>
             </div>
           </div>
         </div>
-      ) : null}
+      )}
 
-      {/* OEM Rule Reclassification Preview Modal */}
-      {ruleModalOpen && ruleResult ? (
-        <div className="fixed inset-0 z-[70] overflow-y-auto" role="dialog" aria-modal="true">
-          <div className="flex min-h-screen items-center justify-center px-4 py-8">
-            <div className="fixed inset-0 bg-gray-900/60" onClick={() => setRuleModalOpen(false)} />
-            <div className="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg bg-white shadow-xl">
-              <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-6 py-4">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900">{zh ? 'OEM 型号规则重分类预览' : 'OEM Rule Reclassification Preview'}</h2>
-                  <p className="mt-0.5 text-sm text-gray-500">
-                    {zh
-                      ? `本批扫描 ${ruleResult.processed.toLocaleString()} 个产品，规则命中 ${ruleResult.matched.toLocaleString()} 个${ruleResult.has_more ? '（后台全部应用时将自动连续扫描剩余批次）' : ''}`
-                      : `Scanned ${ruleResult.processed.toLocaleString()} items, ${ruleResult.matched.toLocaleString()} matched${ruleResult.has_more ? ' (Apply scans all remaining batches automatically)' : ''}`}
-                  </p>
+      {/* Cleanup Preview / Apply Modal */}
+      {cleanupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {zh ? '清理重复与空分类' : 'Clean Up Duplicate & Empty Categories'}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {cleanupPlan
+                    ? (zh
+                        ? `共扫描 ${cleanupPlan.total_categories.toLocaleString()} 个分类 · 待合并 ${cleanupPlan.merges.length} 个 · 待删除 ${cleanupPlan.deletions.length} 个`
+                        : `Scanned ${cleanupPlan.total_categories.toLocaleString()} categories · ${cleanupPlan.merges.length} merges · ${cleanupPlan.deletions.length} deletions`)
+                    : (zh ? '选择清理规则后点击重新扫描' : 'Choose cleanup options and scan')}
+                </p>
+              </div>
+              <button type="button" onClick={() => setCleanupModalOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="border-b border-slate-100 bg-slate-50 px-5 py-3">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cleanupOptions.merge_duplicates}
+                    onChange={(e) => setCleanupOptions((c) => ({ ...c, merge_duplicates: e.target.checked }))}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                  />
+                  {zh ? '合并同级重复分类' : 'Merge duplicate siblings'}
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cleanupOptions.delete_empty}
+                    onChange={(e) => setCleanupOptions((c) => ({ ...c, delete_empty: e.target.checked }))}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                  />
+                  {zh ? '删除隐藏的空分类' : 'Delete hidden empty categories'}
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cleanupOptions.delete_empty_active}
+                    disabled={!cleanupOptions.delete_empty}
+                    onChange={(e) => setCleanupOptions((c) => ({ ...c, delete_empty_active: e.target.checked }))}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-500 disabled:opacity-40"
+                  />
+                  {zh ? '同时删除前台可见的空分类' : 'Also delete active empty categories'}
+                </label>
+                <button
+                  type="button"
+                  disabled={previewingCleanup}
+                  onClick={() => void previewCleanup()}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  {previewingCleanup && <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />}
+                  {zh ? '重新扫描' : 'Rescan'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              {cleanupResult && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+                  <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                  {zh
+                    ? `已完成清理：合并 ${cleanupResult.merged_count} 个，删除 ${cleanupResult.deleted_count} 个，移动 ${cleanupResult.moved_products} 个产品。`
+                    : `Done: ${cleanupResult.merged_count} merged, ${cleanupResult.deleted_count} deleted, ${cleanupResult.moved_products} products moved.`}
                 </div>
-                <button onClick={() => setRuleModalOpen(false)} className="rounded-md p-2 text-gray-500 hover:bg-gray-50">
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
-              </div>
-              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-4">
-                {ruleResult.breakdown.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{zh ? '目标分类分布' : 'Target Category Breakdown'}</h3>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {ruleResult.breakdown.slice(0, 24).map((b) => (
-                        <span key={b.target_path} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs text-blue-900">
-                          <span className="font-medium">{b.target_path}</span>
-                          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">{b.count}</span>
-                        </span>
-                      ))}
+              )}
+
+              {previewingCleanup ? (
+                <div className="py-10 text-center text-sm text-slate-500">
+                  <ArrowPathIcon className="mx-auto mb-2 h-6 w-6 animate-spin text-slate-400" />
+                  {zh ? '正在扫描分类树…' : 'Scanning taxonomy…'}
+                </div>
+              ) : cleanupPlan && cleanupPlan.merges.length === 0 && cleanupPlan.deletions.length === 0 ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-6 text-center text-sm text-emerald-800">
+                  {zh ? '没有发现重复分类或符合条件的空分类，分类结构非常干净。' : 'No duplicates or empty categories found.'}
+                </div>
+              ) : cleanupPlan ? (
+                <>
+                  {cleanupPlan.merges.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        {zh ? `将合并的重复分类 (${cleanupPlan.merges.length})` : `Duplicate Merges (${cleanupPlan.merges.length})`}
+                      </h4>
+                      <div className="max-h-56 overflow-auto rounded-lg border border-slate-200">
+                        <table className="min-w-full divide-y divide-slate-200 text-xs">
+                          <thead className="bg-slate-50 text-left text-slate-500">
+                            <tr>
+                              <th className="px-3 py-2">{zh ? '移除分类' : 'Remove'}</th>
+                              <th className="px-3 py-2">{zh ? '合并入' : 'Merge Into'}</th>
+                              <th className="px-3 py-2 text-right">{zh ? '迁移产品' : 'Products'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {cleanupPlan.merges.map((m) => (
+                              <tr key={`${m.source_id}-${m.target_id}`}>
+                                <td className="px-3 py-2 text-rose-700">{m.source_path || m.source_name}</td>
+                                <td className="px-3 py-2 font-medium text-emerald-700">{m.target_path || m.target_name}</td>
+                                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{m.product_count}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-                  </div>
-                )}
-                {ruleResult.samples.length > 0 ? (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{zh ? '命中样本（前 40 条）' : 'Matched Samples (up to 40)'}</h3>
-                    <div className="mt-2 divide-y divide-gray-100 rounded-md border border-gray-200">
-                      {ruleResult.samples.map((s) => (
-                        <div key={s.product_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                          <div className="min-w-0">
-                            <span className="font-mono font-semibold text-gray-900">{s.sku}</span>
-                            <span className="ml-2 text-gray-500">({s.brand || 'OEM'}{s.origin_country ? ` · ${s.origin_country}` : ''})</span>
-                            <div className="mt-0.5 text-gray-500">
-                              <span className="line-through">{s.current_category || 'Uncategorized'}</span>
-                              <span className="mx-1.5 text-gray-400">→</span>
-                              <span className="font-semibold text-emerald-700">{s.target_path}</span>
-                            </div>
-                          </div>
-                          <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-[11px] text-gray-600">{s.match_rule}</span>
-                        </div>
-                      ))}
+                  )}
+
+                  {cleanupPlan.deletions.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        {zh ? `将删除的空分类 (${cleanupPlan.deletions.length})` : `Empty Deletions (${cleanupPlan.deletions.length})`}
+                      </h4>
+                      <div className="max-h-56 overflow-auto rounded-lg border border-slate-200">
+                        <table className="min-w-full divide-y divide-slate-200 text-xs">
+                          <thead className="bg-slate-50 text-left text-slate-500">
+                            <tr>
+                              <th className="px-3 py-2">{zh ? '分类路径' : 'Path'}</th>
+                              <th className="px-3 py-2">{zh ? '状态' : 'Status'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {cleanupPlan.deletions.slice(0, 200).map((d) => (
+                              <tr key={d.id}>
+                                <td className="px-3 py-1.5 text-slate-800">{d.path || d.name}</td>
+                                <td className="px-3 py-1.5 text-slate-500">{d.is_active ? (zh ? '前台可见' : 'Active') : (zh ? '已隐藏' : 'Hidden')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <p className="rounded-md bg-gray-50 p-4 text-sm text-gray-600">
-                    {zh ? '当前范围没有可由规则重分类的产品。' : 'No products matched the rule filter in this scan.'}
-                  </p>
-                )}
-              </div>
-              <div className="flex justify-end gap-3 border-t border-gray-200 px-6 py-4">
-                <button onClick={() => setRuleModalOpen(false)} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                  {zh ? '关闭' : 'Close'}
-                </button>
-                {ruleResult.matched > 0 && (
-                  <button
-                    onClick={applyRuleReclassify}
-                    disabled={applyingRules}
-                    className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <CheckCircleIcon className="h-4 w-4" />
-                    {zh ? '开始批量执行重分类' : 'Run Batch Reclassification'}
-                  </button>
-                )}
-              </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setCleanupModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                {zh ? '关闭' : 'Close'}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !isAdmin ||
+                  applyingCleanup ||
+                  !cleanupPlan ||
+                  (cleanupPlan.merges.length === 0 && cleanupPlan.deletions.length === 0)
+                }
+                onClick={() => void applyCleanup()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {applyingCleanup && <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" />}
+                {zh ? '确认执行清理' : 'Apply Cleanup'}
+              </button>
             </div>
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

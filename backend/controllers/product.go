@@ -463,8 +463,23 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 		if hasImagesTable() {
 			query = query.Preload("Images")
 		}
-	} else {
+	} else if c.Query("include_attributes") == "true" {
 		query = withProductPreloads(db.Model(&models.Product{}))
+	} else {
+		// Admin list view skips preloading the 1.29M-row product_attributes table,
+		// purchase_links, and unused translations; full preloads remain on single-product GET.
+		query = db.Model(&models.Product{}).
+			Preload("Category", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, name, slug, parent_id")
+			})
+		if c.Query("include_translations") == "true" {
+			query = query.Preload("Translations")
+		}
+		if hasImagesTable() {
+			query = query.Preload("Images", func(tx *gorm.DB) *gorm.DB {
+				return tx.Select("id, product_id, url, is_primary, sort_order")
+			})
+		}
 	}
 
 	// Apply filters
@@ -632,13 +647,93 @@ func (pc *ProductController) GetProducts(c *gin.Context) {
 		findQuery = findQuery.Session(&gorm.Session{}).Table("products FORCE INDEX (idx_products_category_active_created)")
 	}
 	var products []models.Product
-	if err := findQuery.Offset(offset).Limit(pageSize).Find(&products).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, models.APIResponse{
-			Success: false,
-			Message: "Failed to fetch products",
-			Error:   err.Error(),
-		})
-		return
+	if offset >= 200 && db.Dialector.Name() == "mysql" {
+		var pageIDs []uint
+		if err := findQuery.Session(&gorm.Session{}).Select("id").Offset(offset).Limit(pageSize).Pluck("id", &pageIDs).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: "Failed to fetch product IDs",
+				Error:   err.Error(),
+			})
+			return
+		}
+		if len(pageIDs) > 0 {
+			var fetched []models.Product
+			var preloadDB *gorm.DB
+			if lite {
+				preloadDB = db.Model(&models.Product{}).
+					Select(
+						"id, sku, name, slug, short_description, " +
+							"CASE WHEN COALESCE(short_description, '') <> '' THEN '' ELSE LEFT(description, 260) END AS description, " +
+							"price, compare_price, stock_quantity, weight, brand, model, part_number, " +
+							"category_id, is_active, is_featured, image_urls, created_at, updated_at",
+					).
+					Preload("Category", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, name, slug, parent_id")
+					}).
+					Preload("Category.Translations", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, category_id, language_code, name")
+					}).
+					Preload("Translations", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, product_id, language_code, name, short_description")
+					})
+				if hasImagesTable() {
+					preloadDB = preloadDB.Preload("Images", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, product_id, url, is_primary, sort_order")
+					})
+				}
+			} else if isPublic {
+				preloadDB = db.Model(&models.Product{}).
+					Preload("Category").
+					Preload("Category.Translations").
+					Preload("Translations")
+				if hasImagesTable() {
+					preloadDB = preloadDB.Preload("Images")
+				}
+			} else if c.Query("include_attributes") == "true" {
+				preloadDB = withProductPreloads(db.Model(&models.Product{}))
+			} else {
+				preloadDB = db.Model(&models.Product{}).
+					Preload("Category", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, name, slug, parent_id")
+					})
+				if c.Query("include_translations") == "true" {
+					preloadDB = preloadDB.Preload("Translations")
+				}
+				if hasImagesTable() {
+					preloadDB = preloadDB.Preload("Images", func(tx *gorm.DB) *gorm.DB {
+						return tx.Select("id, product_id, url, is_primary, sort_order")
+					})
+				}
+			}
+			if err := preloadDB.Where("id IN ?", pageIDs).Find(&fetched).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, models.APIResponse{
+					Success: false,
+					Message: "Failed to fetch products",
+					Error:   err.Error(),
+				})
+				return
+			}
+			byID := make(map[uint]models.Product, len(fetched))
+			for _, item := range fetched {
+				byID[item.ID] = item
+			}
+			products = make([]models.Product, 0, len(pageIDs))
+			for _, id := range pageIDs {
+				if item, ok := byID[id]; ok {
+					products = append(products, item)
+				}
+			}
+		}
+	} else {
+		if err := findQuery.Offset(offset).Limit(pageSize).Find(&products).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, models.APIResponse{
+				Success: false,
+				Message: "Failed to fetch products",
+				Error:   err.Error(),
+			})
+			return
+		}
 	}
 
 	totalPages := utils.CalculateTotalPages(total, pageSize)

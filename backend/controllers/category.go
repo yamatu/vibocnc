@@ -204,7 +204,11 @@ func (cc *CategoryController) GetCategories(c *gin.Context) {
 		return
 	}
 
-	query := db.Model(&models.Category{}).Preload("Translations").Order("sort_order ASC, name ASC")
+	noTranslations := c.Query("no_translations") == "1" || c.Query("no_translations") == "true"
+	query := db.Model(&models.Category{}).Order("sort_order ASC, name ASC")
+	if !lite && !noTranslations {
+		query = query.Preload("Translations")
+	}
 	var cats []models.Category
 	if err := query.Find(&cats).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, models.APIResponse{Success: false, Message: "Database error", Error: err.Error()})

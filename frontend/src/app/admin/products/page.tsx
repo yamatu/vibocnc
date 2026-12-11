@@ -18,19 +18,20 @@ import {
   ArrowUpTrayIcon,
   SparklesIcon,
   ClipboardDocumentListIcon,
-  XMarkIcon
+  XMarkIcon,
+  ChevronDownIcon
 } from '@heroicons/react/24/outline';
 import AdminLayout from '@/components/admin/AdminLayout';
 import Pagination from '@/components/common/Pagination';
 import MediaPickerModal from '@/components/admin/MediaPickerModal';
 import AIListingJobModal from '@/components/admin/AIListingJobModal';
 import ListingImportModal from '@/components/admin/ListingImportModal';
+import CategoryCombobox from '@/components/admin/CategoryCombobox';
 import { ProductService, CategoryService, CommercePolicyService } from '@/services';
 import { AIAgentService, type AIAgentSEOJob } from '@/services/ai-agent.service';
 import type {
   ProductImportResult,
   ProductImportTaskSnapshot,
-  ProductOptimizationStatus,
 } from '@/services/product.service';
 import type { MediaAsset } from '@/services/media.service';
 import type { Product } from '@/types';
@@ -126,6 +127,10 @@ function AdminProductsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [imageMenuOpen, setImageMenuOpen] = useState(false);
+  const imageMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedBrand, setSelectedBrand] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -188,7 +193,13 @@ function AdminProductsContent() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (imageMenuRef.current && !imageMenuRef.current.contains(e.target as Node)) setImageMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocDown);
     return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
       if (importPollRef.current) {
         clearInterval(importPollRef.current);
         importPollRef.current = null;
@@ -308,6 +319,7 @@ function AdminProductsContent() {
     const ps = parseInt(searchParams.get('pageSize') || '20', 10);
 
     setSearchQuery(s);
+    setSearchInput(s);
     setSelectedCategory(c);
     setSelectedBrand(b);
     setStatusFilter(st);
@@ -320,8 +332,8 @@ function AdminProductsContent() {
     setPageSize([20, 50, 100, 200, 500].includes(ps) ? ps : 20);
   }, [searchParams]);
 
-  // Fetch products from API with pagination
-  const { data: productsData, isLoading, error } = useQuery({
+  // Fetch products from API with pagination (keepPreviousData prevents flicker)
+  const { data: productsData, isLoading, isFetching, error } = useQuery({
     queryKey: queryKeys.products.list({
       search: searchQuery,
       category: selectedCategory,
@@ -350,6 +362,7 @@ function AdminProductsContent() {
       page: currentPage,
       page_size: pageSize
     }),
+    placeholderData: (prev) => prev,
   });
 
   const { data: brandOptions = [] } = useQuery({
@@ -371,45 +384,12 @@ function AdminProductsContent() {
     }
   }, [isLoading, productsData]);
 
-  // Fetch categories for filter dropdown (admin sees full list)
+  // Fetch categories for filter combobox (cached 5m to avoid repeated 2,400-row fetches)
   const { data: categoriesData = [] } = useQuery({
     queryKey: queryKeys.categories.lists(),
     queryFn: () => CategoryService.getAdminCategories(),
+    staleTime: 5 * 60 * 1000,
   });
-
-  const { data: optimizationStatus } = useQuery<ProductOptimizationStatus>({
-    queryKey: ['admin', 'products', 'optimization-status'],
-    queryFn: () => ProductService.getOptimizationStatus(),
-    staleTime: 30_000,
-  });
-
-  // Which model-derivable fields are still missing, worst first. Labels are kept
-  // here (not in the backend) so the report stays localised.
-  const coverageLabels: Record<string, { zh: string; en: string }> = {
-    name: { zh: '商品名称', en: 'Name' },
-    short_description: { zh: '简短描述', en: 'Short description' },
-    description: { zh: '详细描述', en: 'Description' },
-    meta_title: { zh: 'SEO 标题', en: 'Meta title' },
-    meta_description: { zh: 'SEO 描述', en: 'Meta description' },
-    meta_keywords: { zh: 'SEO 关键词', en: 'Meta keywords' },
-    compatibility_info: { zh: '兼容性说明', en: 'Compatibility' },
-    installation_guide: { zh: '安装指南', en: 'Installation guide' },
-    maintenance_tips: { zh: '维护建议', en: 'Maintenance tips' },
-    technical_specs: { zh: '技术参数表', en: 'Technical specs' },
-    warranty_period: { zh: '质保', en: 'Warranty' },
-    lead_time: { zh: '交期', en: 'Lead time' },
-    manufacturer: { zh: '制造商', en: 'Manufacturer' },
-    origin_country: { zh: '产地', en: 'Origin country' },
-  };
-  const coverageRows = Object.entries(optimizationStatus?.field_coverage ?? {})
-    .filter(([, count]) => count > 0)
-    .map(([key, count]) => ({
-      key,
-      count,
-      zh: coverageLabels[key]?.zh ?? key,
-      en: coverageLabels[key]?.en ?? key,
-    }))
-    .sort((a, b) => b.count - a.count);
 
   // Admin-editable commercial promise; only fetched when the fill panel is open.
   const { data: commercePolicy } = useQuery<CommercePolicySetting>({
@@ -735,11 +715,26 @@ function AdminProductsContent() {
     }
   };
 
-  // Reset page to 1 when filters change
-  const handleSearchChange = (value: string) => {
+  // Reset page to 1 when filters change (search is debounced 300ms to avoid firing a 540k-row query per keystroke)
+  const commitSearchNow = (value: string) => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    setSearchInput(value);
     setSearchQuery(value);
     setCurrentPage(1);
     updateURL({ search: value, page: 1 });
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      setSearchQuery(value);
+      setCurrentPage(1);
+      updateURL({ search: value, page: 1 });
+    }, 300);
   };
 
   const handleCategoryChange = (value: string) => {
@@ -813,6 +808,11 @@ function AdminProductsContent() {
 
   // Clear all filters
   const handleClearFilters = () => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    setSearchInput('');
     setSearchQuery('');
     setSelectedCategory('');
     setSelectedBrand('');
@@ -1472,120 +1472,61 @@ function AdminProductsContent() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div className="rounded-xl border border-zinc-200/80 bg-white p-4">
-            <div className="text-xs font-medium text-zinc-500">{locale === 'zh' ? '已优化产品' : 'Optimized Products'}</div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums text-zinc-950">{optimizationStatus?.optimized_products ?? '-'}</div>
-            <div className="mt-1 text-xs text-zinc-400">
-              {locale === 'zh' ? '近 30 天内自动或手动优化过' : 'Optimized within the last 30 days'}
-            </div>
-          </div>
-          <div className="rounded-xl border border-zinc-200/80 bg-white p-4">
-            <div className="text-xs font-medium text-zinc-500">{locale === 'zh' ? '待优化产品' : 'Needs Optimization'}</div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums text-zinc-950">{optimizationStatus?.needs_optimization ?? '-'}</div>
-            <div className="mt-1 text-xs text-zinc-400">
-              {locale === 'zh' ? '缺少 SEO 字段或长期未刷新' : 'Missing SEO fields or stale optimization'}
-            </div>
-          </div>
-          <div className="rounded-lg border border-sky-200 bg-sky-50 p-4">
-            <div className="text-sm text-sky-800">{locale === 'zh' ? '平均 SEO 分' : 'Average SEO Score'}</div>
-            <div className="mt-2 text-2xl font-semibold text-sky-950">
-              {typeof optimizationStatus?.average_seo_score === 'number' ? optimizationStatus.average_seo_score.toFixed(2) : '-'}
-            </div>
-            <div className="mt-1 text-xs text-sky-700">
-              {locale === 'zh' ? '按后台内容完整度自动计算' : 'Calculated from product content completeness'}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <div className="text-sm text-slate-800">{locale === 'zh' ? '自动优化状态' : 'Auto Optimization'}</div>
-            <div className="mt-2 text-base font-semibold text-slate-950">
-              {locale === 'zh' ? '已启用' : 'Enabled'}
-            </div>
-            <div className="mt-1 text-xs text-slate-700">
-              {locale === 'zh'
-                ? '后台新建/编辑产品后会按已核实品牌和型号匹配现有分类，并自动补 SEO 字段与 FAQ；无法确认时保持未启用'
-                : 'New and edited products match an existing category from verified brand/model evidence, then auto-fill SEO fields and FAQs; unresolved products stay inactive'}
-            </div>
-          </div>
-        </div>
-
-        {/* Field coverage: which model-derivable fields are still empty. This is
-            the live check that "optimize by model number" has nothing left to do. */}
-        {coverageRows.length > 0 && (
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="text-sm font-medium text-gray-900">
-                {locale === 'zh'
-                  ? `型号自动优化可补齐字段（共 ${optimizationStatus?.field_coverage_total ?? 0} 个在售产品）`
-                  : `Fields the model-number optimization can still fill (${optimizationStatus?.field_coverage_total ?? 0} active products)`}
-              </div>
-              <div className="text-xs text-gray-500">
-                {locale === 'zh'
-                  ? '数字为缺失该字段的产品数；自动优化只填空缺，不覆盖已发布内容'
-                  : 'Numbers are products missing that field; optimization only fills blanks and never rewrites published copy'}
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {coverageRows.map((row) => (
-                <span
-                  key={row.key}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-700"
-                >
-                  {locale === 'zh' ? row.zh : row.en}
-                  <span className="font-semibold">{row.count}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Bulk actions and Page Size Selector */}
-        <div className="bg-white shadow rounded-lg border border-gray-200">
-          {/* Top Row - Page Size and Bulk Actions Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 p-4 border-b border-gray-200">
-            <div className="flex items-center gap-4">
+        {/* Compact Bulk Actions & Selection Bar */}
+        <div className="rounded-xl border border-slate-200/80 bg-white shadow-sm">
+          {/* Top Row - Page Size, Total & Selection */}
+          <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-700 font-medium">{t('common.show', locale === 'zh' ? '显示：' : 'Show:')}</span>
+                <span className="text-xs font-medium text-slate-600">{t('common.show', locale === 'zh' ? '显示' : 'Show')}</span>
                 <select
                   value={pageSize}
                   onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                  className="px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
                 >
-				  <option value={20}>{locale === 'zh' ? '每页 20' : '20 per page'}</option>
-				  <option value={50}>{locale === 'zh' ? '每页 50' : '50 per page'}</option>
-				  <option value={100}>{locale === 'zh' ? '每页 100' : '100 per page'}</option>
-				  <option value={200}>{locale === 'zh' ? '每页 200' : '200 per page'}</option>
-				  <option value={500}>{locale === 'zh' ? '每页 500' : '500 per page'}</option>
+                  <option value={20}>{locale === 'zh' ? '每页 20' : '20 / page'}</option>
+                  <option value={50}>{locale === 'zh' ? '每页 50' : '50 / page'}</option>
+                  <option value={100}>{locale === 'zh' ? '每页 100' : '100 / page'}</option>
+                  <option value={200}>{locale === 'zh' ? '每页 200' : '200 / page'}</option>
+                  <option value={500}>{locale === 'zh' ? '每页 500' : '500 / page'}</option>
                 </select>
               </div>
-              <div className="text-sm text-gray-500">
-				{t('common.total', locale === 'zh' ? '总计：' : 'Total:')} {totalProducts} {t('products.page.count', locale === 'zh' ? '个产品' : 'products')}
-              </div>
+              <span className="text-xs text-slate-500 tabular-nums">
+                {locale === 'zh' ? `总计 ${totalProducts.toLocaleString()} 个产品` : `${totalProducts.toLocaleString()} products`}
+              </span>
+              {isFetching && !isLoading && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-600">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500" />
+                  {locale === 'zh' ? '刷新中…' : 'Updating…'}
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               {!selectAllResults ? (
                 <>
-                  <span className="text-gray-600 font-medium">
-					{t('common.selected', locale === 'zh' ? '已选择' : 'Selected')}: <span className="text-blue-600">{selectedIds.length.toLocaleString()}</span>
+                  <span className="font-medium text-slate-600">
+                    {t('common.selected', locale === 'zh' ? '已选' : 'Selected')}:{' '}
+                    <span className="tabular-nums text-blue-600">{selectedIds.length.toLocaleString()}</span>
                   </span>
                   {filteredProducts.length > 0 && totalProducts > filteredProducts.length && (
                     <button
-                      onClick={() => { setSelectAllResults(true); }}
-                      className="inline-flex items-center px-3 py-1.5 text-sm text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors font-medium"
+                      type="button"
+                      onClick={() => setSelectAllResults(true)}
+                      className="rounded-md px-2 py-1 font-medium text-blue-600 hover:bg-blue-50"
                     >
-						{t('common.selectAll', locale === 'zh' ? `选择全部 ${totalProducts.toLocaleString()} 条结果` : `Select all ${totalProducts.toLocaleString()} results`)}
+                      {locale === 'zh' ? `全选 ${totalProducts.toLocaleString()} 条` : `Select all ${totalProducts.toLocaleString()}`}
                     </button>
                   )}
                 </>
               ) : (
-                <span className="text-green-700 font-medium bg-green-50 px-3 py-1.5 rounded-md">
-				{t('common.allSelected', locale === 'zh' ? `已选择全部 ${totalProducts.toLocaleString()} 条结果` : `All ${totalProducts.toLocaleString()} results selected`)}
+                <span className="rounded-md bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 border border-emerald-200">
+                  {locale === 'zh' ? `已选全部 ${totalProducts.toLocaleString()} 条` : `All ${totalProducts.toLocaleString()} selected`}
                 </span>
               )}
               {totalProducts > 0 && (
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <span className="text-gray-500">{locale === 'zh' ? '自定义选择前' : 'Select first'}</span>
+                <span className="inline-flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2">
+                  <span className="text-slate-400">{locale === 'zh' ? '选前' : 'First'}</span>
                   <input
                     type="number"
                     min={1}
@@ -1594,202 +1535,238 @@ function AdminProductsContent() {
                     onChange={(e) => setCustomSelectCount(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') void selectFirstNResults(); }}
                     placeholder={String(Math.min(totalProducts, 1000))}
-                    className="w-28 px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-20 rounded-md border border-slate-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
                     aria-label={locale === 'zh' ? '自定义选择数量' : 'Custom selection count'}
                   />
-                  <span className="text-gray-500">{locale === 'zh' ? '条' : ''}</span>
                   <button
+                    type="button"
                     onClick={() => void selectFirstNResults()}
                     disabled={selectingCustomCount || !customSelectCount}
-                    className="inline-flex items-center px-2.5 py-1 text-sm text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-                    title={locale === 'zh' ? '按当前筛选和排序选择列表最前面的 N 个产品' : 'Select the first N products of the current filter and sort'}
+                    className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-700 hover:bg-slate-200 disabled:opacity-40"
                   >
-                    {selectingCustomCount ? (locale === 'zh' ? '选择中…' : 'Selecting…') : (locale === 'zh' ? '选择' : 'Select')}
+                    {selectingCustomCount ? '…' : (locale === 'zh' ? '选' : 'Go')}
                   </button>
                   {SELECT_COUNT_PRESETS.filter((n) => n < totalProducts).map((n) => (
                     <button
                       key={n}
+                      type="button"
                       onClick={() => void selectFirstNResults(n)}
                       disabled={selectingCustomCount}
-                      className="inline-flex items-center px-2 py-0.5 text-xs text-gray-600 border border-gray-300 hover:border-blue-400 hover:text-blue-700 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:text-blue-700 disabled:opacity-40"
                     >
-                      {n.toLocaleString()}
+                      {n >= 1000 ? `${n / 1000}k` : n}
                     </button>
                   ))}
                 </span>
               )}
               {(selectAllResults || selectedIds.length > 0) && (
                 <button
+                  type="button"
                   onClick={() => { setSelectAllResults(false); setSelectedIds([]); }}
-                  className="inline-flex items-center px-3 py-1.5 text-sm text-red-600 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors font-medium"
+                  className="rounded-md px-2 py-1 font-medium text-rose-600 hover:bg-rose-50"
                 >
-					{t('common.clearSelection', locale === 'zh' ? '清空选择' : 'Clear selection')}
+                  {t('common.clearSelection', locale === 'zh' ? '清空' : 'Clear')}
                 </button>
               )}
             </div>
           </div>
 
-          {/* Bottom Row - Bulk Action Buttons */}
-          <div className="p-4">
+          {/* Bottom Row - Minimalist Grouped Bulk Actions */}
+          <div className="px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-				<span className="text-sm text-gray-700 font-medium mr-2">{t('common.bulkActions', locale === 'zh' ? '批量操作：' : 'Bulk actions:')}</span>
+              <span className="text-xs font-medium text-slate-500">{t('common.bulkActions', locale === 'zh' ? '批量操作' : 'Bulk')}:</span>
 
-              <button
-                onClick={() => bulkSetActive(true)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-              >
-                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-				{t('products.bulk.setActive', locale === 'zh' ? '设为启用' : 'Set Active')}
-              </button>
+              {/* Active / Inactive */}
+              <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200">
+                <button
+                  type="button"
+                  onClick={() => bulkSetActive(true)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('products.bulk.setActive', locale === 'zh' ? '启用' : 'Active')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => bulkSetActive(false)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('products.bulk.setInactive', locale === 'zh' ? '停用' : 'Inactive')}
+                </button>
+              </div>
 
-              <button
-                onClick={() => bulkSetActive(false)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-gray-600 hover:bg-gray-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-              >
-                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-				{t('products.bulk.setInactive', locale === 'zh' ? '设为停用' : 'Set Inactive')}
-              </button>
+              {/* Featured */}
+              <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200">
+                <button
+                  type="button"
+                  onClick={() => bulkSetFeatured(true)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('products.bulk.markFeatured', locale === 'zh' ? '推荐' : 'Feature')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => bulkSetFeatured(false)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {t('products.bulk.unmarkFeatured', locale === 'zh' ? '取消推荐' : 'Unfeature')}
+                </button>
+              </div>
 
-              <button
-                onClick={() => bulkSetFeatured(true)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-              >
-                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-                </svg>
-				{t('products.bulk.markFeatured', locale === 'zh' ? '设为推荐' : 'Mark Featured')}
-              </button>
+              {/* Indexing */}
+              <div className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200">
+                <button
+                  type="button"
+                  onClick={() => bulkSetNoIndex(false)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {locale === 'zh' ? '允许收录' : 'Index'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => bulkSetNoIndex(true)}
+                  disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {locale === 'zh' ? '暂不收录' : 'Noindex'}
+                </button>
+              </div>
 
-              <button
-                onClick={() => bulkSetFeatured(false)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-slate-600 hover:bg-slate-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-              >
-                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" />
-                </svg>
-				{t('products.bulk.unmarkFeatured', locale === 'zh' ? '取消推荐' : 'Unmark Featured')}
-              </button>
-
-              <button
-                onClick={() => bulkSetNoIndex(false)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-                title={locale === 'zh' ? '允许搜索引擎收录：进入 sitemap、提交 IndexNow、页面不再输出 noindex' : 'Allow search indexing: include in sitemap and IndexNow, drop the noindex tag'}
-              >
-                {locale === 'zh' ? '允许收录' : 'Allow Indexing'}
-              </button>
-
-              <button
-                onClick={() => bulkSetNoIndex(true)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-stone-600 hover:bg-stone-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={(bulkUpdateMutation.isPending || bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-                title={locale === 'zh' ? '暂不收录：页面输出 noindex，并从 sitemap 和 IndexNow 中排除' : 'Hold from indexing: noindex tag, excluded from sitemap and IndexNow'}
-              >
-                {locale === 'zh' ? '暂不收录' : 'Hold Indexing'}
-              </button>
-
+              {/* Commerce Fields */}
               <button
                 type="button"
                 onClick={() => setShowCommerceFill((prev) => !prev)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={(bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running') || (!selectAllResults && selectedIds.length === 0)}
-                title={locale === 'zh'
-                  ? '按后台可配置的运费/保修承诺（如 4-5 DAYS）批量填充商务参数，默认只填空白字段。'
-                  : 'Bulk fill shipping/warranty parameters from the admin-editable commerce policy. Blank fields only by default.'}
+                className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  showCommerceFill
+                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                {locale === 'zh' ? '填充商务参数' : 'Fill Commerce Fields'}
+                {locale === 'zh' ? '填充商务参数' : 'Fill Commerce'}
               </button>
 
+              {/* Unified AI Optimize */}
               <button
                 type="button"
                 onClick={() => setShowAIListingModal(true)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 disabled={totalProducts === 0}
-                title={locale === 'zh' ? '统一 AI 优化：支持自动重写、描述、SEO、Datasheets.com 与联网参数研究及分类优化' : 'Unified AI Optimize: descriptions, SEO, Datasheets.com + web research, and category classification'}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+                title={locale === 'zh' ? '统一 AI 优化：描述、SEO、联网参数研究与分类优化' : 'Unified AI Optimize'}
               >
-                <SparklesIcon className="h-4 w-4 mr-2" />
+                <SparklesIcon className="h-3.5 w-3.5 text-violet-300" />
                 {selectAllResults
-                  ? (locale === 'zh' ? `AI 智能优化（全部筛选 ${totalProducts}）` : `AI Optimize (all ${totalProducts})`)
+                  ? (locale === 'zh' ? `AI 智能优化 (${totalProducts.toLocaleString()})` : `AI Optimize (${totalProducts.toLocaleString()})`)
                   : selectedIds.length > 0
-                    ? (locale === 'zh' ? `AI 智能优化（已选 ${selectedIds.length}）` : `AI Optimize (${selectedIds.length} selected)`)
+                    ? (locale === 'zh' ? `AI 智能优化 (${selectedIds.length})` : `AI Optimize (${selectedIds.length})`)
                     : (locale === 'zh' ? 'AI 智能优化' : 'AI Optimize')}
               </button>
 
-              <button
-                onClick={() => setShowCategoryImagePicker(true)}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-fuchsia-600 hover:bg-fuchsia-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={bulkCategoryImageMutation.isPending || (!selectAllResults && selectedIds.length === 0)}
-				title={t('products.bulk.categoryImageTitle', locale === 'zh' ? '按当前筛选的品牌/分类批量替换产品图，可只补空图或全部覆盖' : 'Bulk replace product images by current brand/category filter')}
-              >
-                <PhotoIcon className="h-4 w-4 mr-2" />
-				{t('products.bulk.categoryImage', locale === 'zh' ? '分类批量换图' : 'Batch Category Image')}
-              </button>
-
-              <button
-                onClick={bulkApplyDefaultImages}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={
-                  bulkApplyDefaultImageMutation.isPending ||
-                  (!selectAllResults && selectedIds.length === 0)
-                }
-				title={t('products.bulk.applyDefaultTitle', locale === 'zh' ? '为当前没有图片的产品应用默认 SKU 水印图' : 'Apply default SKU-watermarked image to products that currently have no images')}
-              >
-                <SparklesIcon className="h-4 w-4 mr-2" />
-				{t('products.bulk.applyDefault', locale === 'zh' ? '应用默认图片' : 'Apply Default Image')}
-              </button>
-
-              <button
-                onClick={bulkRemoveDefaultImages}
-                className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={
-                  bulkRemoveDefaultImageMutation.isPending ||
-                  (!selectAllResults && selectedIds.length === 0)
-                }
-				title={t('products.bulk.removeDefaultTitle', locale === 'zh' ? '移除默认水印图 URL（保留其他图片）' : 'Remove the default watermark image URL (keeps other images)')}
-              >
-                <XMarkIcon className="h-4 w-4 mr-2" />
-				{t('products.bulk.removeDefault', locale === 'zh' ? '移除默认图片' : 'Remove Default Image')}
-              </button>
-
-              {(selectedIds.length > 0 || selectAllResults) && (
-                <div className="ml-auto text-sm text-gray-500 bg-gray-100 px-3 py-2 rounded-lg">
-					{selectAllResults
-						? (locale === 'zh' ? `已选择 ${totalProducts} 个产品` : `${totalProducts} products selected`)
-						: (locale === 'zh' ? `已选择 ${selectedIds.length} 个产品` : `${selectedIds.length} products selected`)}
-                </div>
-              )}
+              {/* Image Batch Dropdown (absorbs brand/mode selectors cleanly) */}
+              <div ref={imageMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setImageMenuOpen((p) => !p)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <PhotoIcon className="h-3.5 w-3.5 text-slate-500" />
+                  {locale === 'zh' ? '图片批处理' : 'Batch Images'}
+                  <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${imageMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {imageMenuOpen && (
+                  <div className="absolute left-0 z-40 mt-1.5 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="block text-[11px] font-medium text-slate-500 mb-1">
+                          {locale === 'zh' ? '分类图片品牌' : 'Image Brand'}
+                        </span>
+                        <select
+                          value={categoryImageBrand}
+                          onChange={(e) => setCategoryImageBrand(e.target.value)}
+                          className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                        >
+                          <option value="">{locale === 'zh' ? '自动 / 当前筛选' : 'Auto / Filter'}</option>
+                          <option value="fanuc">FANUC</option>
+                          <option value="mitsubishi">Mitsubishi</option>
+                          <option value="siemens">Siemens</option>
+                          <option value="abb">ABB</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="block text-[11px] font-medium text-slate-500 mb-1">
+                          {t('products.bulk.imageMode', locale === 'zh' ? '换图模式' : 'Mode')}
+                        </span>
+                        <select
+                          value={categoryImageMode}
+                          onChange={(e) => setCategoryImageMode(e.target.value as 'fill_empty' | 'replace_all')}
+                          className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                        >
+                          <option value="fill_empty">{t('products.bulk.imageModeFill', locale === 'zh' ? '只补空图' : 'Fill Empty')}</option>
+                          <option value="replace_all">{t('products.bulk.imageModeReplace', locale === 'zh' ? '全部覆盖' : 'Replace All')}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className="border-t border-slate-100 pt-2 space-y-1">
+                      <button
+                        type="button"
+                        disabled={bulkCategoryImageMutation.isPending || (!selectAllResults && selectedIds.length === 0)}
+                        onClick={() => { setImageMenuOpen(false); setShowCategoryImagePicker(true); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        <PhotoIcon className="h-4 w-4 text-fuchsia-600" />
+                        {t('products.bulk.categoryImage', locale === 'zh' ? '选择媒体库图片批量替换' : 'Pick Media for Batch Image')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkApplyDefaultImageMutation.isPending || (!selectAllResults && selectedIds.length === 0)}
+                        onClick={() => { setImageMenuOpen(false); bulkApplyDefaultImages(); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        <SparklesIcon className="h-4 w-4 text-amber-600" />
+                        {t('products.bulk.applyDefault', locale === 'zh' ? '应用默认 SKU 水印图' : 'Apply Default Image')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkRemoveDefaultImageMutation.isPending || (!selectAllResults && selectedIds.length === 0)}
+                        onClick={() => { setImageMenuOpen(false); bulkRemoveDefaultImages(); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                      >
+                        <XMarkIcon className="h-4 w-4 text-rose-600" />
+                        {t('products.bulk.removeDefault', locale === 'zh' ? '移除默认水印图' : 'Remove Default Image')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
+
             {showCommerceFill && (
-              <div className="mt-4 rounded-lg border border-teal-200 bg-teal-50 p-4">
+              <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-semibold text-teal-900">
                       {locale === 'zh' ? '批量填充商务参数' : 'Bulk fill commerce fields'}
                     </div>
-                    <div className="mt-1 text-xs text-teal-800">
+                    <div className="mt-0.5 text-xs text-teal-800">
                       {locale === 'zh'
-                        ? `承运时间/交期来自后台 Commerce Policy（当前：${resolveLeadTime(undefined, effectiveCommercePolicy)}），不在代码里写死。`
-                        : `Lead time comes from the admin Commerce Policy (currently: ${resolveLeadTime(undefined, effectiveCommercePolicy)}), not from hard-coded copy.`}
+                        ? `承运时间/交期来自后台 Commerce Policy（当前：${resolveLeadTime(undefined, effectiveCommercePolicy)}）。`
+                        : `Lead time comes from Commerce Policy (currently: ${resolveLeadTime(undefined, effectiveCommercePolicy)}).`}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowCommerceFill(false)}
-                    className="text-sm font-medium text-teal-800 hover:text-teal-900"
+                    className="text-xs font-medium text-teal-800 hover:text-teal-900"
                   >
                     {locale === 'zh' ? '收起' : 'Close'}
                   </button>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {([
                     ['lead_time', locale === 'zh' ? '交期' : 'Lead time', resolveLeadTime(undefined, effectiveCommercePolicy)],
                     ['warranty_period', locale === 'zh' ? '保修期' : 'Warranty', resolveWarrantyPeriod(undefined, effectiveCommercePolicy)],
@@ -1805,7 +1782,7 @@ function AdminProductsContent() {
                         value={commerceFill[key]}
                         onChange={(e) => setCommerceFill((prev) => ({ ...prev, [key]: e.target.value }))}
                         placeholder={placeholder}
-                        className="mt-1 w-full rounded-md border border-teal-300 px-3 py-1.5 text-sm text-gray-900 focus:border-teal-500 focus:outline-none"
+                        className="mt-1 w-full rounded-md border border-teal-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-teal-500 focus:outline-none"
                       />
                     </label>
                   ))}
@@ -1814,7 +1791,7 @@ function AdminProductsContent() {
                     <select
                       value={commerceFill.condition_type}
                       onChange={(e) => setCommerceFill((prev) => ({ ...prev, condition_type: e.target.value }))}
-                      className="mt-1 w-full rounded-md border border-teal-300 px-3 py-1.5 text-sm text-gray-900 focus:border-teal-500 focus:outline-none"
+                      className="mt-1 w-full rounded-md border border-teal-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-teal-500 focus:outline-none"
                     >
                       <option value="">{locale === 'zh' ? '不修改' : 'Leave unchanged'}</option>
                       <option value="new">{locale === 'zh' ? '全新 new' : 'New'}</option>
@@ -1824,8 +1801,8 @@ function AdminProductsContent() {
                   </label>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-2 text-sm text-teal-900">
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs text-teal-900">
                     <input
                       type="checkbox"
                       checked={commerceFillOnlyIfEmpty}
@@ -1834,33 +1811,33 @@ function AdminProductsContent() {
                     />
                     {locale === 'zh'
                       ? '只填空白字段（推荐，不动已收录内容）'
-                      : 'Only fill blank fields (recommended — never overwrites indexed copy)'}
+                      : 'Only fill blank fields (recommended)'}
                   </label>
                   <button
                     type="button"
                     onClick={() => void runCommerceFill()}
                     disabled={bulkUpdateProgress.status === 'preparing' || bulkUpdateProgress.status === 'running'}
-                    className="inline-flex items-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
                   >
                     {bulkUpdateProgress.status === 'running'
                       ? (locale === 'zh' ? '处理中…' : 'Applying…')
                       : (locale === 'zh' ? '应用到所选产品' : 'Apply to selection')}
                   </button>
-                  <Link href="/admin/commerce-policy" className="text-sm font-medium text-teal-800 underline hover:text-teal-900">
+                  <Link href="/admin/commerce-policy" className="text-xs font-medium text-teal-800 underline hover:text-teal-900">
                     {locale === 'zh' ? '编辑运费/保修承诺' : 'Edit shipping & warranty policy'}
                   </Link>
                 </div>
               </div>
             )}
             {selectAllResults && (
-              <p className="mt-3 text-sm text-amber-700">
+              <p className="mt-2.5 text-xs text-amber-700">
                 {locale === 'zh'
-                  ? `已选择全部筛选结果。批量操作与 AI 智能优化会作用于当前搜索、分类、品牌和状态筛选出的全部商品。`
-                  : `All filtered results are selected. Bulk actions and AI optimization apply to every product matching the current filters.`}
+                  ? '已选择全部筛选结果，批量操作与 AI 智能优化会作用于当前筛选出的全部商品。'
+                  : 'All filtered results are selected; bulk actions apply to every matching product.'}
               </p>
             )}
             {activeAISEOJob && (
-              <div className={`mt-4 rounded-lg border p-4 ${
+              <div className={`mt-3 rounded-lg border p-3.5 ${
                 activeAISEOJob.status === 'failed' || activeAISEOJob.status === 'cancelled'
                   ? 'border-rose-200 bg-rose-50'
                   : activeAISEOJob.status === 'completed' || activeAISEOJob.status === 'completed_with_errors'
@@ -1871,71 +1848,28 @@ function AdminProductsContent() {
               }`}>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="text-sm font-semibold text-gray-900">{locale === 'zh' ? 'AI 任务进度' : 'AI job progress'}</div>
-                    <div className="mt-1 text-xs text-gray-600">{locale === 'zh' ? `任务 ${activeAISEOJob.id.slice(0, 8)}…` : `Job ${activeAISEOJob.id.slice(0, 8)}…`} · {activeAISEOJob.status}</div>
+                    <div className="text-xs font-semibold text-gray-900">{locale === 'zh' ? 'AI 任务进度' : 'AI job progress'}</div>
+                    <div className="mt-0.5 text-[11px] text-gray-600">{locale === 'zh' ? `任务 ${activeAISEOJob.id.slice(0, 8)}…` : `Job ${activeAISEOJob.id.slice(0, 8)}…`} · {activeAISEOJob.status}</div>
                   </div>
                   <div className="flex items-center gap-3">
-                    {(activeAISEOJob.status === 'queued' || activeAISEOJob.status === 'running') && <button type="button" onClick={() => void pauseActiveAISEOJob()} disabled={isPausingAISEOJob} className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-sm font-semibold text-orange-800 hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50">{isPausingAISEOJob ? (locale === 'zh' ? '暂停中…' : 'Pausing…') : (locale === 'zh' ? '暂停任务' : 'Pause job')}</button>}
-                    <Link href="/admin/ai-seo" className="text-sm font-medium text-violet-700 hover:text-violet-900">{activeAISEOJob.status === 'paused' ? (locale === 'zh' ? '前往继续任务' : 'Resume in records') : (locale === 'zh' ? '查看全部记录' : 'View all records')}</Link>
+                    {(activeAISEOJob.status === 'queued' || activeAISEOJob.status === 'running') && <button type="button" onClick={() => void pauseActiveAISEOJob()} disabled={isPausingAISEOJob} className="rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50">{isPausingAISEOJob ? (locale === 'zh' ? '暂停中…' : 'Pausing…') : (locale === 'zh' ? '暂停任务' : 'Pause job')}</button>}
+                    <Link href="/admin/ai-seo" className="text-xs font-medium text-violet-700 hover:text-violet-900">{activeAISEOJob.status === 'paused' ? (locale === 'zh' ? '前往继续任务' : 'Resume in records') : (locale === 'zh' ? '查看全部记录' : 'View all records')}</Link>
                   </div>
                 </div>
-                <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/80">
+                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/80">
                   <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${activeAISEOJob.total > 0 ? Math.min(100, Math.round((activeAISEOJob.processed / activeAISEOJob.total) * 100)) : 0}%` }} />
                 </div>
-                <div className="mt-3 flex flex-wrap gap-3 text-sm text-gray-700">
+                <div className="mt-2 flex flex-wrap gap-3 text-xs text-gray-700">
                   <span>{locale === 'zh' ? '已处理' : 'Processed'}: {activeAISEOJob.processed}/{activeAISEOJob.total}</span>
                   <span>{locale === 'zh' ? '成功' : 'Succeeded'}: {activeAISEOJob.succeeded}</span>
                   <span>{locale === 'zh' ? '失败' : 'Failed'}: {activeAISEOJob.failed}</span>
                   <span>{locale === 'zh' ? '待补充资料' : 'Needs facts'}: {activeAISEOJob.unresolved || 0}</span>
                 </div>
-                {activeAISEOJob.error && <p className="mt-2 text-sm text-rose-700">{activeAISEOJob.error}</p>}
+                {activeAISEOJob.error && <p className="mt-1.5 text-xs text-rose-700">{activeAISEOJob.error}</p>}
               </div>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-600">{locale === 'zh' ? '分类图片品牌' : 'Category Image Brand'}</span>
-                <select
-                  value={categoryImageBrand}
-                  onChange={(e) => setCategoryImageBrand(e.target.value)}
-                  className="px-3 py-2 text-sm border border-gray-300 rounded-md"
-                >
-                  <option value="">{locale === 'zh' ? '自动 / 当前筛选' : 'Auto / Current Filters'}</option>
-                  <option value="fanuc">FANUC</option>
-                  <option value="mitsubishi">Mitsubishi</option>
-                  <option value="siemens">Siemens</option>
-                  <option value="abb">ABB</option>
-                </select>
-              </div>
-              {selectedBrand && (
-                <div className="text-sm text-blue-600">
-                  {locale === 'zh'
-                    ? `当前已按品牌 ${selectedBrand.toUpperCase()} 筛选；这里可为分类图片操作选择另一品牌`
-                    : `Brand filter ${selectedBrand.toUpperCase()} is active; choose another brand here only for category image actions`}
-                </div>
-              )}
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-600">{t('products.bulk.imageMode', locale === 'zh' ? '换图模式' : 'Image mode')}</span>
-                <select
-                  value={categoryImageMode}
-                  onChange={(e) => setCategoryImageMode(e.target.value as 'fill_empty' | 'replace_all')}
-                  className="px-3 py-2 text-sm border border-gray-300 rounded-md"
-                >
-                  <option value="fill_empty">{t('products.bulk.imageModeFill', locale === 'zh' ? '只补空图' : 'Fill Empty Only')}</option>
-                  <option value="replace_all">{t('products.bulk.imageModeReplace', locale === 'zh' ? '全部覆盖' : 'Replace All')}</option>
-                </select>
-              </div>
-              {selectedCategory ? (
-                <div className="text-sm text-gray-500">
-                  {t('products.bulk.categoryScoped', locale === 'zh' ? '当前会按已选分类范围执行' : 'Current category filter will scope this action')}
-                </div>
-              ) : (
-                <div className="text-sm text-amber-600">
-                  {t('products.bulk.categoryScopedHint', locale === 'zh' ? '未选分类时会作用于当前筛选结果；这里选择的品牌仅用于分类图片批量处理' : 'Without a category filter, this applies to the current filtered results; the selected brand is used only for category image actions')}
-                </div>
-              )}
-            </div>
             {bulkUpdateProgress.status !== 'idle' && (
-              <div className={`mt-4 rounded-lg border p-4 ${
+              <div className={`mt-3 rounded-lg border p-3.5 ${
                 bulkUpdateProgress.status === 'failed'
                   ? 'border-rose-200 bg-rose-50'
                   : bulkUpdateProgress.status === 'completed'
@@ -1944,18 +1878,18 @@ function AdminProductsContent() {
               }`}>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="text-sm font-medium text-gray-900">
+                    <div className="text-xs font-medium text-gray-900">
                       {locale === 'zh' ? '批量更新进度' : 'Bulk update progress'}
                     </div>
-                    <div className="mt-1 text-sm text-gray-700">{bulkUpdateProgress.message}</div>
+                    <div className="mt-0.5 text-xs text-gray-700">{bulkUpdateProgress.message}</div>
                   </div>
-                  <div className="text-sm text-gray-700">
+                  <div className="text-xs text-gray-700 tabular-nums">
                     {bulkUpdateProgress.total > 0
                       ? `${bulkUpdateProgress.processed}/${bulkUpdateProgress.total}`
                       : (locale === 'zh' ? '准备中' : 'Preparing')}
                   </div>
                 </div>
-                <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/80">
+                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/80">
                   <div
                     className={`h-full rounded-full transition-all ${
                       bulkUpdateProgress.status === 'failed'
@@ -1971,73 +1905,73 @@ function AdminProductsContent() {
                     }}
                   />
                 </div>
-                <div className="mt-3 flex flex-wrap gap-3 text-sm text-gray-700">
-                  <span>{locale === 'zh' ? '已处理' : 'Processed'}: {bulkUpdateProgress.processed}</span>
-                  {bulkUpdateProgress.totalBatches > 0 && (
-                    <span>
-                      {locale === 'zh' ? '批次' : 'Batch'}: {bulkUpdateProgress.currentBatch}/{bulkUpdateProgress.totalBatches}
-                    </span>
-                  )}
-                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="bg-white shadow rounded-lg p-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {/* Search */}
+        {/* Fast Search & Filter Bar */}
+        <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {/* Debounced Search */}
             <div>
-                <label htmlFor="search" className="block text-sm font-medium text-gray-700 mb-1">
-				{t('common.search', locale === 'zh' ? '搜索' : 'Search')}
-                </label>
+              <label htmlFor="search" className="mb-1 block text-xs font-medium text-slate-600">
+                {t('common.search', locale === 'zh' ? '搜索 SKU / 型号 / 名称' : 'Search SKU / Model / Name')}
+              </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
-                </div>
+                <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
                   id="search"
-                  value={searchQuery}
+                  value={searchInput}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md leading-5 bg-white placeholder-gray-500 focus:outline-none focus:placeholder-gray-400 focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-				  placeholder={t('products.page.searchPh', locale === 'zh' ? '搜索产品...' : 'Search products...')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitSearchNow(searchInput);
+                  }}
+                  className="block w-full rounded-md border border-gray-300 bg-white py-2 pl-8 pr-8 text-sm text-gray-900 placeholder-gray-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  placeholder={t('products.page.searchPh', locale === 'zh' ? '输入型号/SKU 回车或自动搜…' : 'Search products…')}
                 />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => commitSearchNow('')}
+                    className="absolute right-2 top-2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                    title={locale === 'zh' ? '清空搜索' : 'Clear search'}
+                  >
+                    <XMarkIcon className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Category Filter */}
+            {/* Fast Searchable Category Combobox (replaces 2,400-<option> select) */}
             <div>
-                <label htmlFor="category" className="block text-sm font-medium text-gray-700 mb-1">
-				{t('products.field.category', locale === 'zh' ? '分类' : 'Category')}
-                </label>
-              <select
-                id="category"
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('products.field.category', locale === 'zh' ? '分类（支持关键词搜索）' : 'Category (searchable)')}
+              </label>
+              <CategoryCombobox
+                categories={categories}
                 value={selectedCategory}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-              >
-				<option value="">{t('products.page.allCategories', locale === 'zh' ? '全部分类' : 'All Categories')}</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id.toString()}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(id) => handleCategoryChange(id ? String(id) : '')}
+                allowEmpty
+                emptyLabel={t('products.page.allCategories', locale === 'zh' ? '全部分类' : 'All Categories')}
+                showCount
+                showSelectedHint={false}
+                compact
+              />
             </div>
 
             <div>
-                <label htmlFor="brand" className="block text-sm font-medium text-gray-700 mb-1">
-				{t('products.import.brand', locale === 'zh' ? '品牌' : 'Brand')}
-                </label>
+              <label htmlFor="brand" className="mb-1 block text-xs font-medium text-slate-600">
+                {t('products.import.brand', locale === 'zh' ? '品牌' : 'Brand')}
+              </label>
               <select
                 id="brand"
                 value={selectedBrand}
                 onChange={(e) => handleBrandChange(e.target.value)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
               >
-				<option value="">{locale === 'zh' ? '全部品牌' : 'All Brands'}</option>
+                <option value="">{locale === 'zh' ? '全部品牌' : 'All Brands'}</option>
                 {selectedBrand && !brandOptions.some((b) => b.name.toLowerCase() === selectedBrand.toLowerCase()) && (
                   <option value={selectedBrand}>{selectedBrand}</option>
                 )}
@@ -2049,35 +1983,55 @@ function AdminProductsContent() {
               </select>
             </div>
 
-            {/* Status Filter */}
             <div>
-                <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-1">
-				{t('products.status.title', locale === 'zh' ? '状态' : 'Status')}
-                </label>
+              <label htmlFor="status" className="mb-1 block text-xs font-medium text-slate-600">
+                {t('products.status.title', locale === 'zh' ? '状态' : 'Status')}
+              </label>
               <select
                 id="status"
                 value={statusFilter}
                 onChange={(e) => handleStatusChange(e.target.value)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
               >
-				<option value="all">{t('common.all', locale === 'zh' ? '全部' : 'All')}</option>
-				<option value="active">{t('common.active', locale === 'zh' ? '启用' : 'Active')}</option>
-				<option value="inactive">{t('common.inactive', locale === 'zh' ? '停用' : 'Inactive')}</option>
-				<option value="featured">{t('products.status.featured', locale === 'zh' ? '推荐' : 'Featured')}</option>
+                <option value="all">{t('common.all', locale === 'zh' ? '全部' : 'All')}</option>
+                <option value="active">{t('common.active', locale === 'zh' ? '启用' : 'Active')}</option>
+                <option value="inactive">{t('common.inactive', locale === 'zh' ? '停用' : 'Inactive')}</option>
+                <option value="featured">{t('products.status.featured', locale === 'zh' ? '推荐' : 'Featured')}</option>
               </select>
             </div>
 
             <div>
-              <label htmlFor="ai-seo-status" className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="sort" className="mb-1 block text-xs font-medium text-slate-600">
+                {locale === 'zh' ? '排序' : 'Sort'}
+              </label>
+              <select
+                id="sort"
+                value={`${sortBy}:${sortDir}`}
+                onChange={(e) => handleSortChange(e.target.value)}
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
+              >
+                <option value="created_at:desc">{locale === 'zh' ? '上传时间：新到旧' : 'Upload: Newest'}</option>
+                <option value="created_at:asc">{locale === 'zh' ? '上传时间：旧到新' : 'Upload: Oldest'}</option>
+                <option value="updated_at:desc">{locale === 'zh' ? '编辑时间：新到旧' : 'Edited: Newest'}</option>
+                <option value="updated_at:asc">{locale === 'zh' ? '编辑时间：旧到新' : 'Edited: Oldest'}</option>
+                <option value="price:desc">{locale === 'zh' ? '价格：高到低' : 'Price: High-Low'}</option>
+                <option value="price:asc">{locale === 'zh' ? '价格：低到高' : 'Price: Low-High'}</option>
+                <option value="name:asc">{locale === 'zh' ? '名称：A-Z' : 'Name: A-Z'}</option>
+                <option value="name:desc">{locale === 'zh' ? '名称：Z-A' : 'Name: Z-A'}</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="ai-seo-status" className="mb-1 block text-xs font-medium text-slate-600">
                 {locale === 'zh' ? 'AI SEO 状态' : 'AI SEO Status'}
               </label>
               <select
                 id="ai-seo-status"
                 value={aiSEOFilter}
                 onChange={(e) => handleAISEOFilterChange(e.target.value as AISEOFilter)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
               >
-                <option value="all">{locale === 'zh' ? '全部 AI SEO 状态' : 'All AI SEO statuses'}</option>
+                <option value="all">{locale === 'zh' ? '全部 AI SEO 状态' : 'All AI SEO'}</option>
                 <option value="not_optimized">{locale === 'zh' ? '未 AI 优化' : 'Not AI optimized'}</option>
                 <option value="optimized">{locale === 'zh' ? 'AI 已优化' : 'AI optimized'}</option>
                 <option value="running">{locale === 'zh' ? 'AI 处理中' : 'AI processing'}</option>
@@ -2086,68 +2040,45 @@ function AdminProductsContent() {
             </div>
 
             <div>
-              <label htmlFor="index-status" className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="index-status" className="mb-1 block text-xs font-medium text-slate-600">
                 {locale === 'zh' ? '收录状态' : 'Indexing'}
               </label>
               <select
                 id="index-status"
                 value={indexFilter}
                 onChange={(e) => handleIndexFilterChange(e.target.value as IndexFilter)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
               >
-                <option value="all">{locale === 'zh' ? '全部收录状态' : 'All indexing states'}</option>
+                <option value="all">{locale === 'zh' ? '全部收录状态' : 'All indexing'}</option>
                 <option value="indexed">{locale === 'zh' ? '已开放收录' : 'Indexable'}</option>
                 <option value="noindex">{locale === 'zh' ? '暂不收录（noindex）' : 'Held (noindex)'}</option>
               </select>
             </div>
 
             <div>
-              <label htmlFor="price-status" className="block text-sm font-medium text-gray-700 mb-1">
+              <label htmlFor="price-status" className="mb-1 block text-xs font-medium text-slate-600">
                 {locale === 'zh' ? '价格' : 'Price'}
               </label>
               <select
                 id="price-status"
                 value={priceFilter}
                 onChange={(e) => handlePriceFilterChange(e.target.value as PriceFilter)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none"
               >
                 <option value="all">{locale === 'zh' ? '全部价格' : 'All prices'}</option>
                 <option value="priced">{locale === 'zh' ? '有价格' : 'Priced'}</option>
-                <option value="inquiry">{locale === 'zh' ? '询价（价格为 0）' : 'Inquiry (price 0)'}</option>
+                <option value="inquiry">{locale === 'zh' ? '询价（价格为 0）' : 'Inquiry (0)'}</option>
               </select>
             </div>
 
-            {/* Sort */}
-            <div>
-              <label htmlFor="sort" className="block text-sm font-medium text-gray-700 mb-1">
-                {locale === 'zh' ? '排序' : 'Sort'}
-              </label>
-              <select
-                id="sort"
-                value={`${sortBy}:${sortDir}`}
-                onChange={(e) => handleSortChange(e.target.value)}
-                className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-              >
-                <option value="created_at:desc">{locale === 'zh' ? '上传时间：新到旧' : 'Upload time: Newest'}</option>
-                <option value="created_at:asc">{locale === 'zh' ? '上传时间：旧到新' : 'Upload time: Oldest'}</option>
-                <option value="updated_at:desc">{locale === 'zh' ? '编辑时间：新到旧' : 'Last edited: Newest'}</option>
-                <option value="updated_at:asc">{locale === 'zh' ? '编辑时间：旧到新' : 'Last edited: Oldest'}</option>
-                <option value="price:desc">{locale === 'zh' ? '价格：高到低' : 'Price: High to Low'}</option>
-                <option value="price:asc">{locale === 'zh' ? '价格：低到高' : 'Price: Low to High'}</option>
-                <option value="name:asc">{locale === 'zh' ? '名称：A-Z' : 'Name: A-Z'}</option>
-                <option value="name:desc">{locale === 'zh' ? '名称：Z-A' : 'Name: Z-A'}</option>
-              </select>
-            </div>
-
-            {/* Actions */}
             <div className="flex items-end">
               <button
                 type="button"
                 onClick={handleClearFilters}
-                className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
               >
-                <FunnelIcon className="h-4 w-4 mr-2" />
-				{t('common.clearFilters', locale === 'zh' ? '清除筛选' : 'Clear Filters')}
+                <FunnelIcon className="h-4 w-4 text-slate-500" />
+                {t('common.clearFilters', locale === 'zh' ? '清除筛选' : 'Clear Filters')}
               </button>
             </div>
           </div>

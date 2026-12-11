@@ -244,7 +244,7 @@ export class CategoryService {
   // Admin: Get categories
   static async getAdminCategories(): Promise<Category[]> {
     const response = await apiClient.get<APIResponse<Category[]>>(
-      '/admin/categories?include_inactive=true&flat=true'
+      '/admin/categories?include_inactive=true&flat=true&no_translations=1'
     );
     
     if (response.data.success && response.data.data) {
